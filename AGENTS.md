@@ -44,8 +44,8 @@ reproduce it.
 CI job `pack-validate`:
 
 ```bash
-dotnet tool restore
-PACKAGE_VERSION=$(dotnet dotnet-gitversion /output json | jq -r '.SemVer')
+base=$(jq -r '."."' .release-please-manifest.json)
+PACKAGE_VERSION="${base}-ci.1"
 dotnet pack Mnemosyne.NET.slnx -c Release -o artifacts/packages -p:Version="$PACKAGE_VERSION"
 ```
 
