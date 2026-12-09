@@ -67,6 +67,31 @@ public sealed class RepoConventionsTests
     }
 
     [Fact]
+    public void PackValidateBuildsACiPrereleaseOfTheManifestVersion()
+    {
+        var root = RepoRoot();
+        var job = JobBody(StripComments(File.ReadAllText(Path.Combine(root, ".github", "workflows", "ci.yml"))), "pack-validate");
+
+        Assert.Contains(".release-please-manifest.json", job, StringComparison.Ordinal);
+        // A manifest that is not X.Y.Z must stop the job, not fall back to the SDK default 1.0.0.
+        Assert.Contains("^[0-9]+\\.[0-9]+\\.[0-9]+$", job, StringComparison.Ordinal);
+        Assert.Contains("-ci.", job, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PublishNeedsTheManifestVersionAndAMatchingTagOnHead()
+    {
+        var root = RepoRoot();
+        var job = JobBody(StripComments(File.ReadAllText(Path.Combine(root, ".github", "workflows", "ci.yml"))), "publish-nuget");
+
+        Assert.Contains(".release-please-manifest.json", job, StringComparison.Ordinal);
+        Assert.Contains("^[0-9]+\\.[0-9]+\\.[0-9]+$", job, StringComparison.Ordinal);
+        // The tag is matched as a fixed whole line: a dot in the version must not act as a wildcard.
+        Assert.Contains("git tag --points-at HEAD | grep -qxF", job, StringComparison.Ordinal);
+        Assert.DoesNotContain("-ci.", job, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void CiRunsTheAotGate()
     {
         var root = RepoRoot();
