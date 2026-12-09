@@ -1,11 +1,10 @@
 name: Release Please
 
-# The release half of the versioning design (the derivation half is GitVersion, see
-# GitVersion.yml): release-please reads the conventional commits since the last release,
+# The versioning design: release-please reads the conventional commits since the last release,
 # opens a pull request proposing the version they imply, and, when that PR is merged,
-# creates the GitHub release and the vX.Y.Z tag. That tag is what flips GitVersion from
-# prerelease (0.1.0-preview.N) to stable: on the tagged commit it returns the tag's version,
-# and publish-nuget packs and pushes exactly that.
+# updates .release-please-manifest.json and creates the GitHub release and the vX.Y.Z tag.
+# CI builds as the manifest version plus a -ci suffix, and publish-nuget packs and pushes the
+# manifest version of the commit that carries the matching tag.
 #
 #   1. THE USER MERGES THE RELEASE PR. This workflow only ever proposes. A release PR
 #      sitting open is not a release, and nothing here can make it one.
@@ -57,8 +56,8 @@ jobs:
       # from inputs alone and ignore the config file, which would drop every rule below.
       #
       # The config sets release-type simple (the release PR maintains CHANGELOG.md and a
-      # version.txt, which nothing in the build consumes; GitVersion derives the build's version
-      # from the tag this workflow creates) and bump-minor-pre-major, which keeps a breaking
+      # version.txt, which nothing in the build consumes; the build's version comes from the
+      # manifest this workflow maintains) and bump-minor-pre-major, which keeps a breaking
       # change on 0.x at a minor bump. The manifest records the last released version, 0.0.0
       # because nothing has been released. With no tag to count from, release-please would fall
       # back to its default first release of 1.0.0, so the config's initial-version of 0.1.0 is

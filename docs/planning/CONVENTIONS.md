@@ -28,7 +28,7 @@
 
 ## Versioning & Release
 
-**Scheme:** semver (GitVersion)
+**Scheme:** semver (release-please manifest)
 **Released by:** release-please
 **Milestone completion tags a release:** no
 **Changelog:** auto (release-please)
