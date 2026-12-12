@@ -410,6 +410,7 @@ public sealed class EraseTests(PgVectorFixture fixture) : IClassFixture<PgVector
     [Fact(Timeout = 5_000)]
     public async Task ADeepLineageIsErasedInLinearTime()
     {
+        var ct = TestContext.Current.CancellationToken;
         // A 1,000-deep chain of A's, with B's children under its middle and its leaf. A walk up from every row, each
         // carrying its path, is cubic in depth: seconds at this depth, and out of temp space at 2,000.
         var store = await MigratedStoreAsync();
@@ -431,12 +432,12 @@ public sealed class EraseTests(PgVectorFixture fixture) : IClassFixture<PgVector
             END $$
             """);
 
-        var bySubject = await store.EraseAsync(new ReasonletErasure(scope, SubjectA), Ct);
+        var bySubject = await store.EraseAsync(new ReasonletErasure(scope, SubjectA), ct);
         Assert.Equal((1000, 0), (bySubject.Value.Reasonlets, bySubject.Value.Executions));
         Assert.Null(await ParentOfAsync(new ReasonletId(middle)));
         Assert.Null(await ParentOfAsync(new ReasonletId(leaf)));
 
-        var byScope = await store.EraseAsync(new ReasonletErasure(scope, null), Ct);
+        var byScope = await store.EraseAsync(new ReasonletErasure(scope, null), ct);
         Assert.Equal((2, 0), (byScope.Value.Reasonlets, byScope.Value.Executions));
 
         string InsertSql(string id, string parent, string version, string subject) =>
@@ -447,6 +448,7 @@ public sealed class EraseTests(PgVectorFixture fixture) : IClassFixture<PgVector
     [Fact(Timeout = 10_000)]
     public async Task RowsOnAHandWrittenParentCycleAreStillErased()
     {
+        var ct = TestContext.Current.CancellationToken;
         // No top leads into a cycle, so no walk down gives its rows a depth; they still lock, at depth 0, and go.
         var store = await MigratedStoreAsync();
         var scope = PgVectorFixture.NewScope();
@@ -455,7 +457,7 @@ public sealed class EraseTests(PgVectorFixture fixture) : IClassFixture<PgVector
         var c = await RememberAsync(store, scope, "c", SubjectB, b.Id);
         await Entries.ExecuteAsync(fixture.DataSource, "UPDATE mnemosyne.reasonlets SET parent_id = $1 WHERE id = $2", b.Id.Value, a.Id.Value);
 
-        var bySubject = await store.EraseAsync(new ReasonletErasure(scope, SubjectA), Ct);
+        var bySubject = await store.EraseAsync(new ReasonletErasure(scope, SubjectA), ct);
 
         Assert.Equal((2, 2), (bySubject.Value.Reasonlets, bySubject.Value.Executions));
         Assert.Null(await ParentOfAsync(c.Id));

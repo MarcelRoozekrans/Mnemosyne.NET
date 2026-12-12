@@ -433,13 +433,14 @@ public sealed class RememberTests(PgVectorFixture fixture) : IClassFixture<PgVec
     [Fact(Timeout = 30_000)]
     public async Task ADeepLineageGetsItsNextVersionInLinearTime()
     {
+        var ct = TestContext.Current.CancellationToken;
         // A 4,000-deep chain. Walks that carry their path, or one lock statement per ancestor, take seconds here.
         var store = await MigratedStoreAsync();
         var scope = PgVectorFixture.NewScope();
         var (_, leaf) = await Chains.InsertAsync(fixture.DataSource, scope, 4000);
 
         var started = System.Diagnostics.Stopwatch.StartNew();
-        var next = (await store.RememberAsync(Entries.Entry(scope, Entries.Graph("next"), new ReasonletId(leaf)), Ct)).Value;
+        var next = (await store.RememberAsync(Entries.Entry(scope, Entries.Graph("next"), new ReasonletId(leaf)), ct)).Value;
         started.Stop();
 
         Assert.Equal((ReasonletCaptureKind.NewVersion, "1.4000"), (next.Kind, next.Version));
@@ -506,17 +507,18 @@ public sealed class RememberTests(PgVectorFixture fixture) : IClassFixture<PgVec
     [Fact(Timeout = 30_000)]
     public async Task AParentCycleIsCorruptDataAndThrowsRatherThanLooping()
     {
+        var ct = TestContext.Current.CancellationToken;
         // The store never creates a cycle: a parent exists before its child, and parent_id only ever changes to NULL.
         // Hand-written SQL can, and an unguarded walk up would recurse forever.
         var store = await MigratedStoreAsync();
         var scope = PgVectorFixture.NewScope();
-        var a = (await store.RememberAsync(Entries.Entry(scope, Entries.Graph("a")), Ct)).Value;
-        var b = (await store.RememberAsync(Entries.Entry(scope, Entries.Graph("b"), a.Id), Ct)).Value;
+        var a = (await store.RememberAsync(Entries.Entry(scope, Entries.Graph("a")), ct)).Value;
+        var b = (await store.RememberAsync(Entries.Entry(scope, Entries.Graph("b"), a.Id), ct)).Value;
         await Entries.ExecuteAsync(
             fixture.DataSource, "UPDATE mnemosyne.reasonlets SET parent_id = $1 WHERE id = $2", b.Id.Value, a.Id.Value);
 
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
-            async () => await store.RememberAsync(Entries.Entry(scope, Entries.Graph("next"), b.Id), Ct));
+            async () => await store.RememberAsync(Entries.Entry(scope, Entries.Graph("next"), b.Id), ct));
 
         Assert.Contains("cycle", thrown.Message, StringComparison.Ordinal);
         Assert.Equal(2L, await CountAsync("SELECT count(*) FROM mnemosyne.reasonlets WHERE scope = $1", scope.Value));

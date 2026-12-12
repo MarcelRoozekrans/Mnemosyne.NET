@@ -89,11 +89,12 @@ public sealed class LineageTests(PgVectorFixture fixture) : IClassFixture<PgVect
     [Fact(Timeout = 30_000)]
     public async Task ALineageTwoHundredVersionsDeepReportsItsRootAndReturnsPromptly()
     {
+        var ct = TestContext.Current.CancellationToken;
         var (store, scope) = await MigratedAsync();
         var (root, _) = await Chains.InsertAsync(fixture.DataSource, scope, 200, ReasonletGraphJson.Serialize(Entries.Graph()));
 
         var started = System.Diagnostics.Stopwatch.StartNew();
-        var result = await store.SearchAsync(scope, Query, null, 10, Ct);
+        var result = await store.SearchAsync(scope, Query, null, 10, ct);
         started.Stop();
 
         Assert.True(result.IsSuccess);
@@ -105,13 +106,14 @@ public sealed class LineageTests(PgVectorFixture fixture) : IClassFixture<PgVect
     [Fact(Timeout = 30_000)]
     public async Task ALineageFourThousandVersionsDeepIsOneLinearWalk()
     {
+        var ct = TestContext.Current.CancellationToken;
         // The same depth and bound as the RememberTests walk. A planner that flattens the LATERAL step into a join is quadratic here.
         var (store, scope) = await MigratedAsync();
         var (root, leaf) = await Chains.InsertAsync(fixture.DataSource, scope, 4000, ReasonletGraphJson.Serialize(Entries.Graph()));
         await Entries.ExecuteAsync(fixture.DataSource, "UPDATE mnemosyne.reasonlets SET embedding = '[0,1,0]' WHERE scope = $1 AND id <> $2", scope.Value, leaf);
 
         var started = System.Diagnostics.Stopwatch.StartNew();
-        var result = await store.SearchAsync(scope, Query, null, 1, Ct);
+        var result = await store.SearchAsync(scope, Query, null, 1, ct);
         started.Stop();
 
         Assert.True(result.IsSuccess);
@@ -137,6 +139,7 @@ public sealed class LineageTests(PgVectorFixture fixture) : IClassFixture<PgVect
     [Fact(Timeout = 30_000)]
     public async Task AParentCycleDoesNotHangTheSearch()
     {
+        var ct = TestContext.Current.CancellationToken;
         // The store never creates a cycle, but hand-written SQL can. No row of a cycle has a null parent, so the lineage
         // query finds no root for it and each candidate falls back to its own id.
         var (store, scope) = await MigratedAsync();
@@ -145,7 +148,7 @@ public sealed class LineageTests(PgVectorFixture fixture) : IClassFixture<PgVect
         await Entries.ExecuteAsync(fixture.DataSource, "UPDATE mnemosyne.reasonlets SET parent_id = $1 WHERE id = $2", b.Value, a.Value);
 
         var started = System.Diagnostics.Stopwatch.StartNew();
-        var result = await store.SearchAsync(scope, Query, null, 10, Ct);
+        var result = await store.SearchAsync(scope, Query, null, 10, ct);
         started.Stop();
 
         Assert.True(result.IsSuccess);

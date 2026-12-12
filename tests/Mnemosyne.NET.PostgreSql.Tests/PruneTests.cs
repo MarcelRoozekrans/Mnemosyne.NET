@@ -508,6 +508,7 @@ public sealed class PruneTests(PgVectorFixture fixture) : IClassFixture<PgVector
     [Fact(Timeout = 30_000)]
     public async Task AReasonletUsedAfterTheSelectSurvives()
     {
+        var ct = TestContext.Current.CancellationToken;
         // Root -> candidate -> leaf, all idle when the prune lists them. Before the batch takes its locks, another
         // transaction appends a run to the candidate and commits. The re-check sees the run: the candidate and its
         // root survive and are not counted. The leaf is still idle and goes; the root, the leaf's batch-mate, is not
@@ -541,6 +542,7 @@ public sealed class PruneTests(PgVectorFixture fixture) : IClassFixture<PgVector
     [Fact(Timeout = 30_000)]
     public async Task AReasonletGivenANewVersionAfterTheSelectSurvives()
     {
+        var ct = TestContext.Current.CancellationToken;
         // As above, but the other transaction remembers a new child version of the candidate through the store, which
         // inserts the child with its first run. The new child is used, so the candidate and its root are too.
         var store = await MigratedStoreAsync();
@@ -564,6 +566,7 @@ public sealed class PruneTests(PgVectorFixture fixture) : IClassFixture<PgVector
     [Fact(Timeout = 30_000)]
     public async Task ABatchSkipsAHeldCandidateWithoutWaitingAndKeepsItsAncestors()
     {
+        var ct = TestContext.Current.CancellationToken;
         // Root -> candidate -> leaf and a lone Reasonlet, all idle. Another transaction holds the candidate FOR KEY
         // SHARE, as an append does, and stays open. The batch skips the candidate rather than wait for it, and the
         // re-check treats the row it does not hold as used, so the candidate keeps the root. The leaf and the lone
@@ -573,13 +576,13 @@ public sealed class PruneTests(PgVectorFixture fixture) : IClassFixture<PgVector
         var (root, candidate, leaf) = await IdleLineageAsync(store, scope);
         var lone = await RememberAsync(store, scope, "lone", SubjectA);
         await BackdateScopeAsync(fixture.DataSource, scope);
-        await using var other = (await fixture.DataSource.OpenConnectionAsync(Ct)).AsAsync();
-        await using var transaction = await other.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, Ct);
+        await using var other = (await fixture.DataSource.OpenConnectionAsync(ct)).AsAsync();
+        await using var transaction = await other.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
         await RunAsync(other, transaction, $"SELECT 1 FROM mnemosyne.reasonlets WHERE id = '{candidate.Id.Value}' FOR KEY SHARE");
 
-        var prune = store.PruneAsync(new ReasonletRetention { Scope = scope, ReasonletsUnusedFor = FiveDays }, Ct).AsTask();
-        var finishedFirst = await Task.WhenAny(prune, Task.Delay(TimeSpan.FromSeconds(10), Ct)) == prune;
-        await transaction.RollbackAsync(Ct);
+        var prune = store.PruneAsync(new ReasonletRetention { Scope = scope, ReasonletsUnusedFor = FiveDays }, ct).AsTask();
+        var finishedFirst = await Task.WhenAny(prune, Task.Delay(TimeSpan.FromSeconds(10), ct)) == prune;
+        await transaction.RollbackAsync(ct);
         var result = await prune;
 
         Assert.True(finishedFirst, "The prune waited for the held candidate.");
@@ -597,6 +600,7 @@ public sealed class PruneTests(PgVectorFixture fixture) : IClassFixture<PgVector
     [Fact(Timeout = 30_000)]
     public async Task APruneAndASubjectEraseOfAnIdleReasonletItKeepsBothComplete()
     {
+        var ct = TestContext.Current.CancellationToken;
         // R is B's and idle. Its runs are B's remember run and, later, A's run, so erasing A keeps R and removes A's
         // run. A subject erase locks that run and then R's metrics row, without locking R. Another transaction holds
         // B's run, the lower id, so the prune stops on it holding R. The erase then runs while the prune waits: it
@@ -608,23 +612,23 @@ public sealed class PruneTests(PgVectorFixture fixture) : IClassFixture<PgVector
 
         // Version 7 ids made in the same millisecond sort at random, so A's run gets an id a second later, which sorts
         // after B's remember run whatever the clock did.
-        await using (var connection = (await fixture.DataSource.OpenConnectionAsync(Ct)).AsAsync())
+        await using (var connection = (await fixture.DataSource.OpenConnectionAsync(ct)).AsAsync())
         {
             Assert.Equal(1, await new Repositories.ExecutionRepository(connection).InsertAsync(
-                Guid.CreateVersion7(DateTimeOffset.UtcNow.AddSeconds(1)), r.Id.Value, scope.Value, true, null, null, null, 10, null, "test", null, SubjectA, null, Ct));
+                Guid.CreateVersion7(DateTimeOffset.UtcNow.AddSeconds(1)), r.Id.Value, scope.Value, true, null, null, null, 10, null, "test", null, SubjectA, null, ct));
         }
 
         await BackdateScopeAsync(fixture.DataSource, scope);
-        await using var other = (await fixture.DataSource.OpenConnectionAsync(Ct)).AsAsync();
-        await using var transaction = await other.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, Ct);
+        await using var other = (await fixture.DataSource.OpenConnectionAsync(ct)).AsAsync();
+        await using var transaction = await other.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
         var pid = await RunAsync(
             other, transaction, $"SELECT 1 FROM mnemosyne.reasonlet_executions WHERE id = '{r.Execution.Value}' FOR KEY SHARE");
 
-        var prune = store.PruneAsync(new ReasonletRetention { Scope = scope, ReasonletsUnusedFor = FiveDays }, Ct).AsTask();
+        var prune = store.PruneAsync(new ReasonletRetention { Scope = scope, ReasonletsUnusedFor = FiveDays }, ct).AsTask();
         await WaitForPruneLockWaitAsync(pid);
-        var erase = store.EraseAsync(new ReasonletErasure(scope, SubjectA), Ct).AsTask();
-        var erasedFirst = await Task.WhenAny(erase, Task.Delay(TimeSpan.FromSeconds(5), Ct)) == erase;
-        await transaction.CommitAsync(Ct);
+        var erase = store.EraseAsync(new ReasonletErasure(scope, SubjectA), ct).AsTask();
+        var erasedFirst = await Task.WhenAny(erase, Task.Delay(TimeSpan.FromSeconds(5), ct)) == erase;
+        await transaction.CommitAsync(ct);
         var erased = await erase;
         var pruned = await prune;
 
@@ -663,6 +667,7 @@ public sealed class PruneTests(PgVectorFixture fixture) : IClassFixture<PgVector
     [Fact(Timeout = 30_000)]
     public async Task ARowThatBecomesIdleAfterItsRunsWereStrippedStillGoesWithinTheBound()
     {
+        var ct = TestContext.Current.CancellationToken;
         // Y, with three old runs, has a child C that another transaction holds, in batches of two. The first batch
         // counts three runs, so it tries to strip them, but it skipped C, so C keeps Y and it deletes nothing. Then the
         // other transaction ends and C is erased, so Y is idle with three runs when its Reasonlet batch runs. That
@@ -676,8 +681,8 @@ public sealed class PruneTests(PgVectorFixture fixture) : IClassFixture<PgVector
         await AppendAsync(store, scope, y.Id, SubjectA);
         var c = await RememberAsync(store, scope, "c", SubjectB, y.Id);
         await BackdateScopeAsync(fixture.DataSource, scope);
-        await using var other = (await fixture.DataSource.OpenConnectionAsync(Ct)).AsAsync();
-        await using var transaction = await other.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, Ct);
+        await using var other = (await fixture.DataSource.OpenConnectionAsync(ct)).AsAsync();
+        await using var transaction = await other.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
         await RunAsync(other, transaction, $"SELECT 1 FROM mnemosyne.reasonlets WHERE id = '{c.Id.Value}' FOR KEY SHARE");
         var left = new List<long>();
         store.AfterPruneBatch = async () =>
@@ -686,8 +691,8 @@ public sealed class PruneTests(PgVectorFixture fixture) : IClassFixture<PgVector
                 fixture.DataSource, "SELECT count(*) FROM mnemosyne.reasonlet_executions WHERE reasonlet_id = $1", y.Id.Value));
             if (left.Count == 1)
             {
-                await transaction.CommitAsync(Ct);
-                Assert.True((await store.EraseAsync(new ReasonletErasure(scope, SubjectB), Ct)).IsSuccess);
+                await transaction.CommitAsync(ct);
+                Assert.True((await store.EraseAsync(new ReasonletErasure(scope, SubjectB), ct)).IsSuccess);
             }
         };
 
@@ -701,6 +706,7 @@ public sealed class PruneTests(PgVectorFixture fixture) : IClassFixture<PgVector
     [Fact(Timeout = 30_000)]
     public async Task IdleRowsOnAHandWrittenParentCycleArePruned()
     {
+        var ct = TestContext.Current.CancellationToken;
         // Only hand-written SQL can make a cycle. No top leads to its rows, so they list at depth 0, as an erase locks
         // them, and every walk ends; the rows are idle and in one batch, which holds the whole cycle, so they go.
         var store = await MigratedStoreAsync();
