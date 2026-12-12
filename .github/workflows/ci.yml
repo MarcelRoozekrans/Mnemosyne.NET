@@ -103,7 +103,11 @@ jobs:
           failed=""
           for project in $projects; do
             echo "::group::$project"
-            if ! dotnet test "$project" --no-build -c Release --verbosity normal; then
+            # In the Microsoft.Testing.Platform mode of dotnet test (global.json), results go to a
+            # TestResults folder at the repository root unless told otherwise. Keep them per project
+            # under bin/Release, where the failure dump, the coverage gate and Codecov look.
+            results="$(dirname "$project")/bin/Release/mtp/TestResults"
+            if ! dotnet test "$project" --no-build -c Release --verbosity normal --results-directory "$results"; then
               failed="$failed $project"
               # Microsoft.Testing.Platform prints the failure count and nothing else; the detail
               # goes to a per-project log. The log is UTF-16LE with a BOM, so decode it.
