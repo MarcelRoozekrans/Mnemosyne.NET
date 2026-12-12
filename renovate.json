@@ -10,6 +10,12 @@
       "enabled": false
     },
     {
+      "description": "Npgsql is pinned once per target framework in Directory.Packages.props. 11.0.0's net10.0 assets depend on the 11.x runtime packages, so net10.0 stays on 10.0.x and net11.0 takes the current line. This rule keeps the net10.0 entry, recognisable by a current version below 11.0.0, below 11.0.0. The net11.0 entry is unaffected. Lift it when net10.0 leaves TargetFrameworks.",
+      "matchPackageNames": ["Npgsql"],
+      "matchCurrentVersion": "(,11.0.0)",
+      "allowedVersions": "(,11.0.0)"
+    },
+    {
       "description": "Microsoft.Testing.Extensions.CodeCoverage must move together with xunit.v3: CodeCoverage 18.1.0 and later need version 2 of Microsoft.Testing.Platform, while xunit.v3 3.x runs on version 1.",
       "matchPackageNames": ["xunit.v3", "Microsoft.Testing.Extensions.CodeCoverage"],
       "groupName": "xunit-v3-test-platform",
