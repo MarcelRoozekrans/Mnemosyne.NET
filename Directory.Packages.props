@@ -3,7 +3,7 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="AdoNet.Async" Version="1.6.2" />
+    <PackageVersion Include="AdoNet.Async" Version="2.0.0" />
     <PackageVersion Include="AdoNet.Async.Adapters" Version="1.6.2" />
     <PackageVersion Include="AI.Sentinel" Version="7.3.3" />
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
