@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.2](https://github.com/MarcelRoozekrans/Mnemosyne.NET/compare/v1.2.1...v1.2.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** align the dependency set on AI.Sentinel 7 and Results 2 ([bb431de](https://github.com/MarcelRoozekrans/Mnemosyne.NET/commit/bb431de707eff1d6a65d119cd4bd90704f033f32))
+* **deps:** split runtime packages and Npgsql per target framework ([617e392](https://github.com/MarcelRoozekrans/Mnemosyne.NET/commit/617e392ae7989cefe62448dfd4e708c6e43b54b1))
+
 ## [1.2.1](https://github.com/MarcelRoozekrans/Mnemosyne.NET/compare/v1.2.0...v1.2.1) (2026-11-16)
 
 
