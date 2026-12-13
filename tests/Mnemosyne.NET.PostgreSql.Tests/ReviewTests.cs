@@ -60,7 +60,7 @@ public sealed class ReviewTests(PgVectorFixture fixture) : IClassFixture<PgVecto
         Assert.True((await store.ApproveAsync(scope, pending.Id, Ct)).IsSuccess);
         var afterRepeat = await Entries.ScalarAsync<string>(fixture.DataSource, Xmin, pending.Id.Value);
 
-        Assert.NotEqual(beforeApprove, afterApprove);
+        Assert.NotEqual(beforeApprove, afterApprove, StringComparer.Ordinal);
         Assert.Equal(afterApprove, afterRepeat);
         Assert.Equal(ReasonletStatus.Active, (await store.GetAsync(scope, pending.Id, Ct)).Value.Status);
     }
@@ -160,7 +160,7 @@ public sealed class ReviewTests(PgVectorFixture fixture) : IClassFixture<PgVecto
         Assert.All(results, r => Assert.Equal(MnemosyneErrorCode.Validation, r.Error.Code));
         Assert.Equal(
             ["scope.Value: must not be blank", "id: must not be the default id", "scope.Value: must not be blank", "id: must not be the default id"],
-            results.Select(r => r.Error.Message));
+            results.Select(r => r.Error.Message), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -279,6 +279,11 @@ public sealed class ReviewTests(PgVectorFixture fixture) : IClassFixture<PgVecto
         Assert.Equal(MnemosyneErrorCode.NotFound, (await store.GetAsync(scope, doomed.Id, Ct)).Error.Code);
 
         // Then free-running races as a smoke test, each ending in one of the two serialized outcomes.
+        await RaceApproveAndRejectAsync(store, scope);
+    }
+
+    private static async Task RaceApproveAndRejectAsync(ReasonletPostgreSqlStore store, ReasonletScope scope)
+    {
         for (var i = 0; i < 20; i++)
         {
             var pending = await RememberAsync(store, scope, $"race-{i}", review: true);
@@ -444,8 +449,8 @@ public sealed class ReviewTests(PgVectorFixture fixture) : IClassFixture<PgVecto
     {
         for (var attempt = 0; attempt < 200; attempt++)
         {
-            var waiting = await CountAsync(
-                "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))", holder.ProcessID);
+            var waiting = await Entries.ScalarAsync<long, int>(
+                fixture.DataSource, "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))", holder.ProcessID);
             if (waiting > 0)
             {
                 return;

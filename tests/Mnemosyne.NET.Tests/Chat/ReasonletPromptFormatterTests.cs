@@ -19,10 +19,12 @@ public sealed class ReasonletPromptFormatterTests
         Assert.Equal(
             string.Join(
                 "\n",
-                Header,
-                "Name: refund-order · match 0.82 · success 82% over 11 runs",
-                "1. find_order (customerId, status)",
-                "2. issue_refund (amount, orderId)"),
+                [
+                    Header,
+                    "Name: refund-order · match 0.82 · success 82% over 11 runs",
+                    "1. find_order (customerId, status)",
+                    "2. issue_refund (amount, orderId)",
+                ]),
             text);
     }
 
@@ -54,7 +56,7 @@ public sealed class ReasonletPromptFormatterTests
 
         var steps = ReasonletPromptFormatter.Steps(graph);
 
-        Assert.Equal(["one", "two"], steps.Select(s => s.Label));
+        Assert.Equal(["one", "two"], steps.Select(s => s.Label), StringComparer.Ordinal);
         Assert.All(steps, s => Assert.Null(s.Arguments));
     }
 
@@ -72,7 +74,7 @@ public sealed class ReasonletPromptFormatterTests
 
         var steps = ReasonletPromptFormatter.Steps(graph);
 
-        Assert.Equal(["search", "choose", "load", "answer"], steps.Select(s => s.Label));
+        Assert.Equal(["search", "choose", "load", "answer"], steps.Select(s => s.Label), StringComparer.Ordinal);
         Assert.Equal(["q"], steps[0].Arguments);
     }
 
@@ -103,8 +105,8 @@ public sealed class ReasonletPromptFormatterTests
 
     private static ReasonletGraph ChainGraph()
     {
-        var call1 = new FunctionCallContent("c1", "find_order", new Dictionary<string, object?> { ["status"] = 1, ["customerId"] = 2 });
-        var call2 = new FunctionCallContent("c2", "issue_refund", new Dictionary<string, object?> { ["orderId"] = 1, ["amount"] = 2 });
+        var call1 = new FunctionCallContent("c1", "find_order", new Dictionary<string, object?>(StringComparer.Ordinal) { ["status"] = 1, ["customerId"] = 2 });
+        var call2 = new FunctionCallContent("c2", "issue_refund", new Dictionary<string, object?>(StringComparer.Ordinal) { ["orderId"] = 1, ["amount"] = 2 });
         var messages = new List<ChatMessage>
         {
             new(ChatRole.User, "refund my order"),
@@ -149,6 +151,6 @@ public sealed class ReasonletPromptFormatterTests
             Name = name,
             Properties = arguments is null
                 ? null
-                : new Dictionary<string, JsonElement> { ["mnemosyne.arguments"] = JsonDocument.Parse(arguments).RootElement.Clone() },
+                : new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["mnemosyne.arguments"] = JsonElement.Parse(arguments) },
         };
 }

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.AI;
 using Mnemosyne.NET.Abstractions;
 using Mnemosyne.NET.Tests.Abstractions;
@@ -81,6 +82,10 @@ internal sealed class FakeStore : IReasonletStore
     }
 
     /// <summary>The verdict a store derives for a new run: the evaluator's when there is one, else the agent's.</summary>
+    [SuppressMessage(
+        "Performance",
+        "EPS05:Use in-modifier for a readonly struct",
+        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     private static (ReasonletVerdictSource Source, bool Success) Verdict(ReasonletOutcome outcome, ReasonletEvaluation? evaluation) =>
         evaluation is { } verdict ? (ReasonletVerdictSource.Evaluator, verdict.Success) : (ReasonletVerdictSource.Agent, outcome.Success);
 

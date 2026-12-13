@@ -60,7 +60,7 @@ public sealed class GetTests(PgVectorFixture fixture) : IClassFixture<PgVectorFi
     {
         var store = await MigratedStoreAsync();
         var scope = PgVectorFixture.NewScope();
-        var provenance = new ReasonletProvenance { Source = "s", Tags = new Dictionary<string, string>() };
+        var provenance = new ReasonletProvenance { Source = "s", Tags = new Dictionary<string, string>(StringComparer.Ordinal) };
         var receipt = (await store.RememberAsync(Entries.Entry(scope, provenance: provenance), Ct)).Value;
 
         var definition = (await store.GetAsync(scope, receipt.Id, Ct)).Value;

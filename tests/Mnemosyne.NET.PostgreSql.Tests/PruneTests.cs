@@ -906,7 +906,7 @@ public sealed class PruneTests(PgVectorFixture fixture) : IClassFixture<PgVector
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed < TimeSpan.FromSeconds(10))
         {
-            if (await Entries.ScalarAsync<bool>(
+            if (await Entries.ScalarAsync<bool, int>(
                 fixture.DataSource,
                 "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))",
                 holderPid))

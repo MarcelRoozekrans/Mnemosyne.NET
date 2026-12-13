@@ -13,6 +13,7 @@ using Mnemosyne.NET.PostgreSql;
 using Mnemosyne.NET.Sentinel;
 using Npgsql;
 using ZeroAlloc.Results;
+using Mnemosyne.NET.AotSmoke;
 
 // The publish proves the packages compile clean under native AOT. This round-trip proves the source-generated
 // graph serializer also works at runtime, and the hash check proves the canonical hash matches the JIT result.
@@ -51,9 +52,9 @@ const string ExpectedTranscriptHash = "6b621301322e2bcf9526794dd7f00a5161c85c703
 ChatMessage[] transcript =
 [
     new(ChatRole.User, "Refund order 7"),
-    new(ChatRole.Assistant, [new FunctionCallContent("c1", "orders.get", new Dictionary<string, object?> { ["id"] = 7 })]),
+    new(ChatRole.Assistant, [new FunctionCallContent("c1", "orders.get", new Dictionary<string, object?>(StringComparer.Ordinal) { ["id"] = 7 })]),
     new(ChatRole.Tool, [new FunctionResultContent("c1", "found")]),
-    new(ChatRole.Assistant, [new FunctionCallContent("c2", "payments.refund", new Dictionary<string, object?> { ["orderId"] = 7, ["amount"] = 20 })]),
+    new(ChatRole.Assistant, [new FunctionCallContent("c2", "payments.refund", new Dictionary<string, object?>(StringComparer.Ordinal) { ["orderId"] = 7, ["amount"] = 20 })]),
     new(ChatRole.Tool, [new FunctionResultContent("c2", "refunded")]),
 ];
 var shape = ReasonletTranscript.ToGraph(transcript);
@@ -135,36 +136,7 @@ catch (Exception ex)
 static async Task<int> PostgreSqlSmoke(string connectionString, ReasonletGraph graph)
 {
     // Listeners attach before the store runs, so the instrumentation executes under native AOT. Only counts are kept.
-    var activityNames = new System.Collections.Concurrent.ConcurrentBag<string>();
-    var verdictSources = new System.Collections.Concurrent.ConcurrentBag<string>();
-    var measurements = 0;
-    using var activityListener = new ActivityListener
-    {
-        ShouldListenTo = source => source.Name == MnemosyneTelemetry.ActivitySourceName,
-        Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-        ActivityStopped = activity =>
-        {
-            activityNames.Add(activity.OperationName);
-            if (activity.GetTagItem("mnemosyne.verdict_source") is string source)
-            {
-                verdictSources.Add($"{activity.OperationName}={source}");
-            }
-        },
-    };
-    ActivitySource.AddActivityListener(activityListener);
-    using var meterListener = new MeterListener
-    {
-        InstrumentPublished = (instrument, listener) =>
-        {
-            if (instrument.Meter.Name == MnemosyneTelemetry.MeterName)
-            {
-                listener.EnableMeasurementEvents(instrument);
-            }
-        },
-    };
-    meterListener.SetMeasurementEventCallback<long>((_, _, _, _) => Interlocked.Increment(ref measurements));
-    meterListener.SetMeasurementEventCallback<double>((_, _, _, _) => Interlocked.Increment(ref measurements));
-    meterListener.Start();
+    using var telemetry = new SmokeTelemetry();
 
     await using var dataSource = new NpgsqlSlimDataSourceBuilder(connectionString).EnableArrays().Build();
     var store = new ReasonletPostgreSqlStore(dataSource, new MnemosynePostgreSqlOptions { Dimensions = 3 });
@@ -178,6 +150,42 @@ static async Task<int> PostgreSqlSmoke(string connectionString, ReasonletGraph g
         return 11;
     }
 
+    var stored = await StoreSmoke(store, graph, ct);
+    if (stored != 0)
+    {
+        return stored;
+    }
+
+    var facade = await FacadeSmoke(dataSource, graph, ct);
+    if (facade != 0)
+    {
+        return facade;
+    }
+
+    var gate = await GateSmoke(dataSource, graph, ct);
+    if (gate != 0)
+    {
+        return gate;
+    }
+
+    var minos = await MinosSmoke(dataSource, graph, ct);
+    if (minos != 0)
+    {
+        return minos;
+    }
+
+    var chat = await ChatSmoke(dataSource, graph, ct);
+    if (chat != 0)
+    {
+        return chat;
+    }
+
+    return telemetry.Check();
+}
+
+// The store on its own: remember, search, feedback, a lineage of new versions, erases and prunes in a scope of its own.
+static async Task<int> StoreSmoke(ReasonletPostgreSqlStore store, ReasonletGraph graph, CancellationToken ct)
+{
     var scope = new ReasonletScope($"aot-smoke-{Guid.NewGuid():N}");
     var outcome = new ReasonletOutcome(true, TimeSpan.FromMilliseconds(5), 0.5);
     var embedding = new float[] { 1f, 0f, 0f };
@@ -217,19 +225,39 @@ static async Task<int> PostgreSqlSmoke(string connectionString, ReasonletGraph g
         return 14;
     }
 
+    var versioned = await VersionSmoke(store, entry, remembered.Value.Id, ct);
+    if (versioned != 0)
+    {
+        return versioned;
+    }
+
+    return await EraseSmoke(store, scope, outcome, remembered.Value.Id, ct);
+}
+
+static async Task<int> VersionSmoke(ReasonletPostgreSqlStore store, ReasonletStoreEntry entry, ReasonletId root, CancellationToken ct)
+{
+    var graph = entry.Capture.Graph;
+    var scope = entry.Capture.Scope;
+
     // Three new versions down one lineage: the walk up reads a list of links, the great-grandchild's remember locks
     // the ancestor between its parent and the top with a Guid[] parameter, and the child carries tags.
-    var tags = new Dictionary<string, string> { ["model"] = "smoke", ["é"] = "ü" };
-    var parent = remembered.Value.Id;
+    var tags = new Dictionary<string, string>(StringComparer.Ordinal) { ["model"] = "smoke", ["é"] = "ü" };
+    var parent = root;
     var versions = new List<ReasonletReceipt>();
     foreach (var name in new[] { "child", "grandchild", "great-grandchild" })
     {
+        var renamed = new List<ReasonletNode>(graph.Nodes.Count);
+        foreach (var node in graph.Nodes)
+        {
+            renamed.Add(node with { Name = name });
+        }
+
         var version = await store.RememberAsync(
             entry with
             {
                 Capture = entry.Capture with
                 {
-                    Graph = graph with { Nodes = [.. graph.Nodes.Select(n => n with { Name = name })] },
+                    Graph = graph with { Nodes = renamed },
                     ParentId = parent,
                     Provenance = new ReasonletProvenance { Source = "aot-smoke", SubjectId = "smoke-subject", Tags = tags },
                 },
@@ -245,7 +273,7 @@ static async Task<int> PostgreSqlSmoke(string connectionString, ReasonletGraph g
         parent = version.Value.Id;
     }
 
-    if (!versions.Select(v => v.Version).SequenceEqual(["1.1", "1.2", "1.3"]))
+    if (!versions.Select(v => v.Version).SequenceEqual(["1.1", "1.2", "1.3"], StringComparer.Ordinal))
     {
         Console.Error.WriteLine($"New versions were numbered {string.Join(", ", versions.Select(v => v.Version))}");
         return 17;
@@ -253,19 +281,25 @@ static async Task<int> PostgreSqlSmoke(string connectionString, ReasonletGraph g
 
     var child = await store.GetAsync(scope, versions[0].Id, ct);
     if (child.IsFailure
-        || child.Value.ParentId != remembered.Value.Id
+        || child.Value.ParentId != root
         || child.Value.Provenance.Tags is not { Count: 2 } read
-        || read["model"] != "smoke"
-        || read["é"] != "ü")
+        || !string.Equals(read["model"], "smoke", StringComparison.Ordinal)
+        || !string.Equals(read["é"], "ü", StringComparison.Ordinal))
     {
         Console.Error.WriteLine($"Get did not return the child with its tags: {(child.IsFailure ? child.Error.Message : "fields differ")}");
         return 18;
     }
 
+    return 0;
+}
+
+static async Task<int> EraseSmoke(
+    ReasonletPostgreSqlStore store, ReasonletScope scope, ReasonletOutcome outcome, ReasonletId root, CancellationToken ct)
+{
     // An erase by subject that keeps the Reasonlet it removes a run from: its arrays go both ways, and the kept
     // Reasonlet's metrics are recounted.
     var run = await store.AppendExecutionAsync(
-        scope, remembered.Value.Id, outcome, new ReasonletProvenance { Source = "aot-smoke", SubjectId = "smoke-erased" }, null, ct);
+        scope, root, outcome, new ReasonletProvenance { Source = "aot-smoke", SubjectId = "smoke-erased" }, null, ct);
     var bySubject = await store.EraseAsync(new ReasonletErasure(scope, "smoke-erased"), ct);
     if (run.IsFailure || run.Value.Source != ReasonletVerdictSource.Agent
         || bySubject.IsFailure || bySubject.Value.Reasonlets != 0 || bySubject.Value.Executions != 1)
@@ -297,67 +331,6 @@ static async Task<int> PostgreSqlSmoke(string connectionString, ReasonletGraph g
         }
     }
 
-    var facade = await FacadeSmoke(dataSource, graph, ct);
-    if (facade != 0)
-    {
-        return facade;
-    }
-
-    var gate = await GateSmoke(dataSource, graph, ct);
-    if (gate != 0)
-    {
-        return gate;
-    }
-
-    var minos = await MinosSmoke(dataSource, graph, ct);
-    if (minos != 0)
-    {
-        return minos;
-    }
-
-    var chat = await ChatSmoke(dataSource, graph, ct);
-    if (chat != 0)
-    {
-        return chat;
-    }
-
-    // Every operation above stopped an activity, and the prune and erase among them: check the names, not just a count.
-    string[] expected = ["mnemosyne.migrate", "mnemosyne.remember", "mnemosyne.search", "mnemosyne.erase", "mnemosyne.prune"];
-    var missing = expected.Where(name => !activityNames.Contains(name)).ToArray();
-    if (missing.Length > 0)
-    {
-        Console.Error.WriteLine($"No activity was captured for: {string.Join(", ", missing)}");
-        return 21;
-    }
-
-    if (!activityNames.Contains("mnemosyne.recall"))
-    {
-        Console.Error.WriteLine("No activity was captured for: mnemosyne.recall");
-        return 27;
-    }
-
-    if (!activityNames.Contains("mnemosyne.evaluate"))
-    {
-        Console.Error.WriteLine("No activity was captured for: mnemosyne.evaluate");
-        return 32;
-    }
-
-    // The judged run and the human verdict on it, as the store tagged them.
-    string[] expectedSources = ["mnemosyne.execution.append=evaluator", "mnemosyne.feedback.append=feedback"];
-    var missingSources = expectedSources.Where(source => !verdictSources.Contains(source)).ToArray();
-    if (missingSources.Length > 0)
-    {
-        Console.Error.WriteLine($"No verdict source tag was captured for: {string.Join(", ", missingSources)}");
-        return 33;
-    }
-
-    if (Volatile.Read(ref measurements) == 0)
-    {
-        Console.Error.WriteLine("No metric measurement was captured.");
-        return 22;
-    }
-
-    Console.WriteLine($"PostgreSQL smoke passed ({activityNames.Count} activities, {measurements} measurements captured).");
     return 0;
 }
 
@@ -403,8 +376,31 @@ static async Task<int> FacadeSmoke(NpgsqlDataSource dataSource, ReasonletGraph g
         return 24;
     }
 
+    var recall = await FacadeRecallSmoke(memory, scope, question, remembered.Value.Id, ct);
+    if (recall != 0)
+    {
+        return recall;
+    }
+
+    var verdicts = await FacadeVerdictSmoke(memory, dataSource, scope, question, remembered.Value.Id, ct);
+    if (verdicts != 0)
+    {
+        return verdicts;
+    }
+
+    var export = await ExportSmoke(memory, scope, question, graph, ct);
+    if (export != 0)
+    {
+        return export;
+    }
+
+    return await GuardedFacadeSmoke(dataSource, graph, question, ct);
+}
+
+static async Task<int> FacadeRecallSmoke(IReasonletMemory memory, ReasonletScope scope, string question, ReasonletId id, CancellationToken ct)
+{
     var recalled = await memory.RecallAsync(new ReasonletQuery { Scope = scope, Question = question }, ct);
-    if (recalled.IsFailure || recalled.Value.Count != 1 || recalled.Value[0].Reasonlet.Id != remembered.Value.Id)
+    if (recalled.IsFailure || recalled.Value.Count != 1 || recalled.Value[0].Reasonlet.Id != id)
     {
         Console.Error.WriteLine($"Recall did not return the remembered Reasonlet: {(recalled.IsFailure ? recalled.Error.Message : $"{recalled.Value.Count} matches")}");
         return 25;
@@ -425,13 +421,20 @@ static async Task<int> FacadeSmoke(NpgsqlDataSource dataSource, ReasonletGraph g
         return 25;
     }
 
+    return 0;
+}
+
+// A judged run and a human verdict on it, checked in the stored columns, then an erase of the scope.
+static async Task<int> FacadeVerdictSmoke(
+    IReasonletMemory memory, NpgsqlDataSource dataSource, ReasonletScope scope, string question, ReasonletId id, CancellationToken ct)
+{
     // The agent says the run failed and the judge says it worked, so the judge's verdict counts, and the receipt says so.
     // The answer is never stored, and the store reads no verdict back, so the smoke checks the stored columns in SQL.
     var judged = await memory.RecordExecutionAsync(
         new ReasonletRun
         {
             Scope = scope,
-            Id = remembered.Value.Id,
+            Id = id,
             Outcome = new ReasonletOutcome(false, TimeSpan.FromMilliseconds(5), null),
             Provenance = new ReasonletProvenance { Source = "aot-smoke" },
             Question = question,
@@ -473,6 +476,11 @@ static async Task<int> FacadeSmoke(NpgsqlDataSource dataSource, ReasonletGraph g
         return 26;
     }
 
+    return 0;
+}
+
+static async Task<int> ExportSmoke(IReasonletMemory memory, ReasonletScope scope, string question, ReasonletGraph graph, CancellationToken ct)
+{
     // The subject export: remember a Reasonlet for a subject, page both calls with a limit of 10, erase the subject, and
     // page again. The scope was erased above, so the export starts from nothing.
     var exportSubject = new ReasonletProvenance { Source = "aot-smoke", SubjectId = "smoke-export" };
@@ -518,6 +526,11 @@ static async Task<int> FacadeSmoke(NpgsqlDataSource dataSource, ReasonletGraph g
         return 63;
     }
 
+    return 0;
+}
+
+static async Task<int> GuardedFacadeSmoke(NpgsqlDataSource dataSource, ReasonletGraph graph, string question, CancellationToken ct)
+{
     // A second facade over the same store with a guard that blocks the question: Blocked, and no row in the scope.
     var guardedServices = new ServiceCollection();
     guardedServices.AddSingleton(dataSource);
@@ -613,7 +626,13 @@ static async Task<int> GateSmoke(NpgsqlDataSource dataSource, ReasonletGraph gra
         return 55;
     }
 
-    var second = await memory.RememberAsync(GateCapture(scope, question, other.Value), ct);
+    return await GateRejectSmoke(memory, scope, question, other.Value, ct);
+}
+
+// A second shape is rejected, which empties the pending list; the approved first one is all the erase finds.
+static async Task<int> GateRejectSmoke(IReasonletMemory memory, ReasonletScope scope, string question, ReasonletGraph other, CancellationToken ct)
+{
+    var second = await memory.RememberAsync(GateCapture(scope, question, other), ct);
     if (second.IsFailure || second.Value.Kind != ReasonletCaptureKind.NewReasonlet || second.Value.Status != ReasonletStatus.PendingReview)
     {
         Console.Error.WriteLine($"The second gated remember was not pending review: {(second.IsFailure ? second.Error.Message : second.Value.ToString())}");
@@ -674,27 +693,10 @@ static async Task<int> VariantSmoke(ReasonletGraph graph)
     }
 
     var lineage = ReasonletId.New();
-    ReasonletCandidate Candidate(double similarity) => new()
-    {
-        LineageId = lineage,
-        Reasonlet = new ReasonletDefinition
-        {
-            Id = ReasonletId.New(),
-            Scope = new ReasonletScope("aot-variant"),
-            Name = "refund-order",
-            Intent = "refund an order",
-            Version = "1.0",
-            Graph = graph,
-            Provenance = new ReasonletProvenance { Source = "aot-smoke" },
-            Status = ReasonletStatus.Active,
-            CreatedAt = DateTimeOffset.UnixEpoch,
-        },
-        Similarity = similarity,
-        Metrics = new ReasonletMetrics(0, 0, null, DateTimeOffset.UnixEpoch),
-    };
-
     var grouped = await selector.RankAsync(
-        new ReasonletQuery { Scope = new ReasonletScope("aot-variant"), Question = "q" }, [Candidate(0.9), Candidate(0.8)], CancellationToken.None);
+        new ReasonletQuery { Scope = new ReasonletScope("aot-variant"), Question = "q" },
+        [VariantCandidate(lineage, graph, 0.9), VariantCandidate(lineage, graph, 0.8)],
+        CancellationToken.None);
     if (grouped.IsFailure || grouped.Value.Count != 1)
     {
         Console.Error.WriteLine("The variant selector did not rank two candidates of one lineage as one match.");
@@ -707,7 +709,9 @@ static async Task<int> VariantSmoke(ReasonletGraph graph)
     thompson.AddMnemosyneVariantSelection(new VariantSelectionOptions { Exploration = VariantExploration.Thompson, Seed = 7, MinTrials = 1 });
     await using var thompsonProvider = thompson.BuildServiceProvider();
     var drawn = await thompsonProvider.GetRequiredService<IReasonletSelector>().RankAsync(
-        new ReasonletQuery { Scope = new ReasonletScope("aot-variant"), Question = "q" }, [Candidate(0.9), Candidate(0.8)], CancellationToken.None);
+        new ReasonletQuery { Scope = new ReasonletScope("aot-variant"), Question = "q" },
+        [VariantCandidate(lineage, graph, 0.9), VariantCandidate(lineage, graph, 0.8)],
+        CancellationToken.None);
     if (drawn.IsFailure || drawn.Value.Count != 1)
     {
         Console.Error.WriteLine("The Thompson variant selector did not rank two candidates of one lineage as one match.");
@@ -716,6 +720,25 @@ static async Task<int> VariantSmoke(ReasonletGraph graph)
 
     return 0;
 }
+
+static ReasonletCandidate VariantCandidate(ReasonletId lineage, ReasonletGraph graph, double similarity) => new()
+{
+    LineageId = lineage,
+    Reasonlet = new ReasonletDefinition
+    {
+        Id = ReasonletId.New(),
+        Scope = new ReasonletScope("aot-variant"),
+        Name = "refund-order",
+        Intent = "refund an order",
+        Version = "1.0",
+        Graph = graph,
+        Provenance = new ReasonletProvenance { Source = "aot-smoke" },
+        Status = ReasonletStatus.Active,
+        CreatedAt = DateTimeOffset.UnixEpoch,
+    },
+    Similarity = similarity,
+    Metrics = new ReasonletMetrics(0, 0, null, DateTimeOffset.UnixEpoch),
+};
 
 // The guard without a database: AddMnemosyne resolves the registered guard, and a capture it blocks answers Blocked
 // before the embedding generator or the store is touched. Both stubs throw, so reaching either one fails the smoke.
@@ -739,7 +762,7 @@ static async Task<int> GuardSmoke(ReasonletGraph graph)
             Provenance = new ReasonletProvenance { Source = "aot-smoke" },
         },
         CancellationToken.None);
-    if (blocked.IsSuccess || blocked.Error.Code != MnemosyneErrorCode.Blocked || blocked.Error.Detail != "aot-guard/blocks-all")
+    if (blocked.IsSuccess || blocked.Error.Code != MnemosyneErrorCode.Blocked || !string.Equals(blocked.Error.Detail, "aot-guard/blocks-all", StringComparison.Ordinal))
     {
         Console.Error.WriteLine($"The capture guard did not block: {(blocked.IsFailure ? $"{blocked.Error.Code} {blocked.Error.Detail}" : blocked.Value.ToString())}");
         return 6;
@@ -772,7 +795,7 @@ static async Task<int> SentinelSmoke(ReasonletGraph graph)
             Provenance = new ReasonletProvenance { Source = "aot-smoke" },
         },
         CancellationToken.None);
-    if (blocked.IsSuccess || blocked.Error.Code != MnemosyneErrorCode.Blocked || blocked.Error.Detail != "ai-sentinel/SEC-02")
+    if (blocked.IsSuccess || blocked.Error.Code != MnemosyneErrorCode.Blocked || !string.Equals(blocked.Error.Detail, "ai-sentinel/SEC-02", StringComparison.Ordinal))
     {
         Console.Error.WriteLine($"AI.Sentinel did not block the credential: {(blocked.IsFailure ? $"{blocked.Error.Code} {blocked.Error.Detail}" : blocked.Value.ToString())}");
         return 60;
@@ -874,11 +897,17 @@ static async Task<int> ChatSmoke(NpgsqlDataSource dataSource, ReasonletGraph gra
         return 38;
     }
 
+    return await ChatJudgeSmoke(memory, dataSource, scope, question, remembered.Value.Id, ct);
+}
+
+static async Task<int> ChatJudgeSmoke(
+    IReasonletMemory memory, NpgsqlDataSource dataSource, ReasonletScope scope, string question, ReasonletId id, CancellationToken ct)
+{
     var judged = await memory.RecordExecutionAsync(
         new ReasonletRun
         {
             Scope = scope,
-            Id = remembered.Value.Id,
+            Id = id,
             Outcome = new ReasonletOutcome(false, TimeSpan.FromMilliseconds(5), null),
             Provenance = new ReasonletProvenance { Source = "aot-smoke" },
             Question = question,
@@ -1047,301 +1076,4 @@ static async Task<(bool Agent, bool? Evaluated, string? Evaluator, double? Score
         reader.IsDBNull(3) ? null : reader.GetDouble(3),
         reader.IsDBNull(4) ? null : reader.GetBoolean(4),
         reader.GetBoolean(5));
-}
-
-/// <summary>A capture guard that blocks every capture.</summary>
-internal sealed class BlockingGuard : ICaptureGuard
-{
-    public ValueTask<Result<CaptureVerdict, MnemosyneError>> InspectAsync(ReasonletCapture capture, CancellationToken ct) =>
-        ValueTask.FromResult<Result<CaptureVerdict, MnemosyneError>>(CaptureVerdict.Block("aot-guard", "blocks-all"));
-}
-
-/// <summary>A store that throws on every call, for a path that must stop before the store.</summary>
-internal sealed class UnreachableStore : IReasonletStore
-{
-    public int Dimensions => 3;
-
-    public ValueTask<Result<ReasonletReceipt, MnemosyneError>> RememberAsync(ReasonletStoreEntry entry, CancellationToken ct) => throw new InvalidOperationException();
-
-    public ValueTask<Result<ReasonletDefinition, MnemosyneError>> GetAsync(ReasonletScope scope, ReasonletId id, CancellationToken ct) => throw new InvalidOperationException();
-
-    public ValueTask<Result<ReasonletRunReceipt, MnemosyneError>> AppendExecutionAsync(ReasonletScope scope, ReasonletId id, ReasonletOutcome outcome, ReasonletProvenance provenance, ReasonletEvaluation? evaluation, CancellationToken ct) => throw new InvalidOperationException();
-
-    public ValueTask<UnitResult<MnemosyneError>> AppendFeedbackAsync(ReasonletScope scope, ExecutionId execution, ReasonletFeedback feedback, CancellationToken ct) => throw new InvalidOperationException();
-
-    public ValueTask<Result<IReadOnlyList<ReasonletCandidate>, MnemosyneError>> SearchAsync(ReasonletScope scope, ReadOnlyMemory<float> embedding, string? intent, int limit, CancellationToken ct) => throw new InvalidOperationException();
-
-    public ValueTask<Result<ReasonletErasureResult, MnemosyneError>> EraseAsync(ReasonletErasure erasure, CancellationToken ct) => throw new InvalidOperationException();
-
-    public ValueTask<Result<ReasonletPruneResult, MnemosyneError>> PruneAsync(ReasonletRetention retention, CancellationToken ct) => throw new InvalidOperationException();
-
-    public ValueTask<UnitResult<MnemosyneError>> ApproveAsync(ReasonletScope scope, ReasonletId id, CancellationToken ct) => throw new InvalidOperationException();
-
-    public ValueTask<UnitResult<MnemosyneError>> RejectAsync(ReasonletScope scope, ReasonletId id, CancellationToken ct) => throw new InvalidOperationException();
-
-    public ValueTask<Result<IReadOnlyList<ReasonletReview>, MnemosyneError>> ListPendingAsync(ReasonletScope scope, int limit, ReasonletId? after, CancellationToken ct) => throw new InvalidOperationException();
-
-    public ValueTask<Result<IReadOnlyList<ReasonletRecord>, MnemosyneError>> ListSubjectReasonletsAsync(ReasonletScope scope, string subjectId, int limit, ReasonletId? after, CancellationToken ct) => throw new InvalidOperationException();
-
-    public ValueTask<Result<IReadOnlyList<ReasonletExecutionRecord>, MnemosyneError>> ListSubjectExecutionsAsync(ReasonletScope scope, string subjectId, int limit, ExecutionId? after, CancellationToken ct) => throw new InvalidOperationException();
-}
-
-/// <summary>An embedding generator that throws, for a path that must stop before the embedding.</summary>
-internal sealed class UnreachableEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
-{
-    public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
-        IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default) =>
-        throw new InvalidOperationException();
-
-    public object? GetService(Type serviceType, object? serviceKey = null) => null;
-
-    public void Dispose()
-    {
-    }
-}
-
-/// <summary>An evaluator that judges every run a success with a score of 0.75.</summary>
-internal sealed class ApprovingEvaluator : IReasonletEvaluator
-{
-    public const string Name = "aot-judge";
-
-    public ValueTask<Result<ReasonletEvaluation, MnemosyneError>> EvaluateAsync(ReasonletEvaluationRequest request, CancellationToken ct) =>
-        ValueTask.FromResult<Result<ReasonletEvaluation, MnemosyneError>>(new ReasonletEvaluation(true, 0.75, Name));
-}
-
-/// <summary>
-/// A Minos decision client that answers the judge's Noul with 0.9, as Minos's testing guide describes. It echoes the
-/// request's own definition, so the response matches whatever question set asked. The one answer must match the question
-/// set's single Noul: a second question makes the response constructor throw, so the smoke fails loudly with exit 34.
-/// </summary>
-internal sealed class ApprovingDecisionClient : IDecisionClient
-{
-    public ValueTask<Result<DecisionResponse, DecisionError>> EvaluateAsync(DecisionRequest request, CancellationToken cancellationToken = default) =>
-        ValueTask.FromResult(Result<DecisionResponse, DecisionError>.Success(
-            new DecisionResponse(request.Definition, [QuestionAnswer.Noul(0.9)], model: "aot-fake")));
-
-    public object? GetService(Type serviceType, object? serviceKey = null) => null;
-
-    public void Dispose()
-    {
-    }
-}
-
-/// <summary>A chat client that replies to every request with a verdict of worked at 0.9 confidence.</summary>
-internal sealed class ApprovingChatClient : IChatClient
-{
-    public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
-        Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, """{"worked":true,"confidence":0.9}""")));
-
-    public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException();
-
-    public object? GetService(Type serviceType, object? serviceKey = null) => null;
-
-    public void Dispose()
-    {
-    }
-}
-
-/// <summary>An embedding generator that embeds every text as the same 3-dimension vector.</summary>
-internal sealed class FixedEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
-{
-    public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
-        IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default) =>
-        Task.FromResult(new GeneratedEmbeddings<Embedding<float>>(values.Select(_ => new Embedding<float>(new float[] { 1f, 0f, 0f }))));
-
-    public object? GetService(Type serviceType, object? serviceKey = null) => null;
-
-    public void Dispose()
-    {
-    }
-}
-
-/// <summary>An in-memory memory that returns one match for every recall and keeps the last capture it was given.</summary>
-internal sealed class RecordingMemory(ReasonletGraph graph) : IReasonletMemory
-{
-    private int _recalls;
-    private int _remembers;
-
-    public ReasonletId MatchId { get; } = ReasonletId.New();
-
-    public int Recalls => Volatile.Read(ref _recalls);
-
-    public int Remembers => Volatile.Read(ref _remembers);
-
-    public ReasonletCapture? Captured { get; private set; }
-
-    public ValueTask<Result<ReasonletReceipt, MnemosyneError>> RememberAsync(ReasonletCapture capture, CancellationToken ct)
-    {
-        Captured = capture;
-        Interlocked.Increment(ref _remembers);
-        return ValueTask.FromResult<Result<ReasonletReceipt, MnemosyneError>>(new ReasonletReceipt
-        {
-            Id = MatchId,
-            Version = "1.1",
-            Execution = ExecutionId.New(),
-            Kind = ReasonletCaptureKind.NewVersion,
-            Status = ReasonletStatus.Active,
-            Source = ReasonletVerdictSource.Agent,
-            Success = true,
-        });
-    }
-
-    public ValueTask<Result<IReadOnlyList<ReasonletMatch>, MnemosyneError>> RecallAsync(ReasonletQuery query, CancellationToken ct)
-    {
-        Interlocked.Increment(ref _recalls);
-        IReadOnlyList<ReasonletMatch> matches =
-        [
-            new ReasonletMatch
-            {
-                Reasonlet = new ReasonletDefinition
-                {
-                    Id = MatchId,
-                    Scope = query.Scope,
-                    Name = "refund-order",
-                    Intent = "refund an order",
-                    Version = "1.0",
-                    Graph = graph,
-                    Provenance = new ReasonletProvenance { Source = "aot-smoke" },
-                    Status = ReasonletStatus.Active,
-                    CreatedAt = DateTimeOffset.UnixEpoch,
-                },
-                Score = new ReasonletScore(0.9, 0.8, 1, 0.9),
-                Evidence = new ReasonletEvidence { Runs = 3, JudgedRuns = 0, UsesParentPrior = false },
-                LineageId = MatchId,
-            },
-        ];
-        return ValueTask.FromResult<Result<IReadOnlyList<ReasonletMatch>, MnemosyneError>>(Result<IReadOnlyList<ReasonletMatch>, MnemosyneError>.Success(matches));
-    }
-
-    public ValueTask<Result<ReasonletRunReceipt, MnemosyneError>> RecordExecutionAsync(ReasonletRun run, CancellationToken ct) => throw new NotSupportedException();
-
-    public ValueTask<UnitResult<MnemosyneError>> RecordFeedbackAsync(ReasonletScope scope, ExecutionId execution, ReasonletFeedback feedback, CancellationToken ct) => throw new NotSupportedException();
-
-    public ValueTask<Result<ReasonletErasureResult, MnemosyneError>> EraseAsync(ReasonletErasure erasure, CancellationToken ct) => throw new NotSupportedException();
-
-    public ValueTask<UnitResult<MnemosyneError>> ApproveAsync(ReasonletScope scope, ReasonletId id, CancellationToken ct) => throw new NotSupportedException();
-
-    public ValueTask<UnitResult<MnemosyneError>> RejectAsync(ReasonletScope scope, ReasonletId id, CancellationToken ct) => throw new NotSupportedException();
-
-    public ValueTask<Result<IReadOnlyList<ReasonletReview>, MnemosyneError>> ListPendingAsync(ReasonletScope scope, int limit, ReasonletId? after, CancellationToken ct) => throw new NotSupportedException();
-
-    public ValueTask<Result<IReadOnlyList<ReasonletRecord>, MnemosyneError>> ListSubjectReasonletsAsync(ReasonletScope scope, string subjectId, int limit, ReasonletId? after, CancellationToken ct) => throw new NotSupportedException();
-
-    public ValueTask<Result<IReadOnlyList<ReasonletExecutionRecord>, MnemosyneError>> ListSubjectExecutionsAsync(ReasonletScope scope, string subjectId, int limit, ExecutionId? after, CancellationToken ct) => throw new NotSupportedException();
-}
-
-/// <summary>A tool written by hand, so that nothing goes through reflection under native AOT.</summary>
-internal sealed class EchoTool : AIFunction
-{
-    private static readonly System.Text.Json.JsonElement Schema =
-        System.Text.Json.JsonDocument.Parse("""{"type":"object","properties":{},"additionalProperties":false}""").RootElement;
-
-    public override string Name => "echo";
-
-    public override string Description => "Returns a fixed text.";
-
-    public override System.Text.Json.JsonElement JsonSchema => Schema;
-
-    protected override ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken) =>
-        ValueTask.FromResult<object?>("echoed");
-}
-
-/// <summary>
-/// A chat client that first calls find_procedure and echo together, then answers once it sees their results. It records
-/// whether the find_procedure result it was handed is a JSON array.
-/// </summary>
-internal sealed class ScriptedToolClient : IChatClient
-{
-    public bool FindProcedureReturnedArray { get; private set; }
-
-    public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
-    {
-        var results = messages.SelectMany(message => message.Contents).OfType<FunctionResultContent>().ToArray();
-        if (results.Length == 0)
-        {
-            return Task.FromResult(new ChatResponse(new ChatMessage(
-                ChatRole.Assistant,
-                [
-                    new FunctionCallContent("c1", ReasonletTools.FindProcedureName, new Dictionary<string, object?> { ["question"] = "refund an order" }),
-                    new FunctionCallContent("c2", "echo", new Dictionary<string, object?>()),
-                ])));
-        }
-
-        var lookup = results.FirstOrDefault(result => result.CallId == "c1");
-        FindProcedureReturnedArray = lookup?.Result is System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.Array };
-        return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "Done.")) { ResponseId = "aot-run" });
-    }
-
-    public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException();
-
-    public object? GetService(Type serviceType, object? serviceKey = null) => null;
-
-    public void Dispose()
-    {
-    }
-}
-
-/// <summary>
-/// A chat client under a <c>ChatClientAgent</c>: it calls find_procedure and echo together, then answers once it sees their
-/// results. It records whether any request carried instructions.
-/// </summary>
-internal sealed class AgentStubClient : IChatClient
-{
-    private readonly HashSet<string> _runsWithSuggestion = [];
-    private readonly Lock _gate = new();
-
-    /// <summary>Gets how many distinct runs, told apart by their user question, had the suggestion in Instructions.</summary>
-    public int RunsWithSuggestion
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _runsWithSuggestion.Count;
-            }
-        }
-    }
-
-    public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
-    {
-        if (!string.IsNullOrEmpty(options?.Instructions) && options.Instructions.Contains("refund-order", StringComparison.Ordinal))
-        {
-            var question = messages.LastOrDefault(message => message.Role == ChatRole.User)?.Text ?? string.Empty;
-            lock (_gate)
-            {
-                _runsWithSuggestion.Add(question);
-            }
-        }
-
-        var answered = messages.SelectMany(message => message.Contents).OfType<FunctionResultContent>().Any();
-        if (!answered)
-        {
-            return Task.FromResult(new ChatResponse(new ChatMessage(
-                ChatRole.Assistant,
-                [
-                    new FunctionCallContent("c1", ReasonletTools.FindProcedureName, new Dictionary<string, object?> { ["question"] = "refund an order" }),
-                    new FunctionCallContent("c2", "echo", new Dictionary<string, object?>()),
-                ])));
-        }
-
-        return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "Done.")));
-    }
-
-    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
-        IEnumerable<ChatMessage> messages, ChatOptions? options = null, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
-    {
-        var response = await GetResponseAsync(messages, options, cancellationToken);
-        foreach (var update in response.ToChatResponseUpdates())
-        {
-            yield return update;
-        }
-    }
-
-    public object? GetService(Type serviceType, object? serviceKey = null) => null;
-
-    public void Dispose()
-    {
-    }
 }

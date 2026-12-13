@@ -9,7 +9,7 @@ using ZeroAlloc.Results;
 namespace Mnemosyne.NET.Tests.Chat;
 
 /// <summary>Where <c>UseReasonlets</c> sits relative to a real <c>UseFunctionInvocation</c>, and what each order captures.</summary>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class PipelineOrderTests
 {
     private static readonly ReasonletScope Scope = new("support");
@@ -58,7 +58,7 @@ public sealed class PipelineOrderTests
     {
         var match = CaptureTestData.Match();
         var (client, store, queue) = Build(
-            outside: true, expose: true, [Call("l1", ReasonletTools.FindProcedureName, new() { ["question"] = "q" }), Call("c1", "orders.get")],
+            outside: true, expose: true, [Call("l1", ReasonletTools.FindProcedureName, new(StringComparer.Ordinal) { ["question"] = "q" }), Call("c1", "orders.get")],
             memory => memory.RecallHandler = (query, _) => Task.FromResult(
                 Result<IReadOnlyList<ReasonletMatch>, MnemosyneError>.Success(query.Top == 1 ? [] : [match])));
         await using var _ = queue;
@@ -77,7 +77,7 @@ public sealed class PipelineOrderTests
     }.WithReasonletScope(Scope);
 
     private static FunctionCallContent Call(string id, string name, Dictionary<string, object?>? args = null) =>
-        new(id, name, args ?? new Dictionary<string, object?> { ["id"] = 7 });
+        new(id, name, args ?? new Dictionary<string, object?>(StringComparer.Ordinal) { ["id"] = 7 });
 
     /// <summary>Builds the pipeline; the scripted model answers each call in turn with one tool call, then with "done".</summary>
     private static (IChatClient Client, FakeReasonletMemory Store, ReasonletCaptureQueue Queue) Build(

@@ -6,13 +6,19 @@ using ZeroAlloc.Results;
 
 namespace Mnemosyne.NET.Tests.Core;
 
-public sealed class ReasonletMemoryTests
+public sealed class ReasonletMemoryTests : IDisposable
 {
+    private static readonly float[] TwoDimensions = [0.6f, 0.8f];
+
+    private static readonly float[] FourDimensions = [0.6f, 0.8f, 0f, 0f];
+
     private const string Secret = "secret question text";
 
     private readonly FakeStore _store = new();
     private readonly FakeSelector _selector = new();
     private readonly FakeEmbeddingGenerator _generator = new();
+
+    public void Dispose() => _generator.Dispose();
 
     private const string AnswerSentinel = "answer sentinel 7f3a";
 
@@ -87,7 +93,7 @@ public sealed class ReasonletMemoryTests
     {
         var extractor = FakeIntentExtractor.Answering("extracted", 0.7);
 
-        await Memory(extractor).RecallAsync(TestData.Query(), CancellationToken.None);
+        _ = await Memory(extractor).RecallAsync(TestData.Query(), CancellationToken.None);
 
         Assert.Equal("extracted", _store.Searched!.Value.Intent);
         Assert.Equal(["question"], extractor.Questions);
@@ -96,7 +102,7 @@ public sealed class ReasonletMemoryTests
     [Fact]
     public async Task AnExtractorAnswerBelowTheThresholdSearchesUnfiltered()
     {
-        await Memory(FakeIntentExtractor.Answering("extracted", 0.69)).RecallAsync(TestData.Query(), CancellationToken.None);
+        _ = await Memory(FakeIntentExtractor.Answering("extracted", 0.69)).RecallAsync(TestData.Query(), CancellationToken.None);
 
         Assert.Null(_store.Searched!.Value.Intent);
     }
@@ -106,7 +112,7 @@ public sealed class ReasonletMemoryTests
     {
         var options = new MnemosyneOptions { MinIntentConfidence = 0.5 };
 
-        await Memory(FakeIntentExtractor.Answering("extracted", 0.5), options).RecallAsync(TestData.Query(), CancellationToken.None);
+        _ = await Memory(FakeIntentExtractor.Answering("extracted", 0.5), options).RecallAsync(TestData.Query(), CancellationToken.None);
 
         Assert.Equal("extracted", _store.Searched!.Value.Intent);
     }
@@ -114,7 +120,7 @@ public sealed class ReasonletMemoryTests
     [Fact]
     public async Task WithoutAnExtractorRecallSearchesUnfiltered()
     {
-        await Memory().RecallAsync(TestData.Query(), CancellationToken.None);
+        _ = await Memory().RecallAsync(TestData.Query(), CancellationToken.None);
 
         Assert.Null(_store.Searched!.Value.Intent);
     }
@@ -126,7 +132,7 @@ public sealed class ReasonletMemoryTests
     {
         var query = TestData.Query() with { Scope = new ReasonletScope("tenant"), Question = "how?" };
 
-        await Memory().RecallAsync(query, CancellationToken.None);
+        _ = await Memory().RecallAsync(query, CancellationToken.None);
 
         Assert.Equal(["how?"], _generator.Inputs);
         Assert.Equal(new ReasonletScope("tenant"), _store.Searched!.Value.Scope);
@@ -140,7 +146,7 @@ public sealed class ReasonletMemoryTests
     [InlineData(50, 200, 200)]
     public async Task TheSearchLimitIsTheCandidatePoolRaisedToTop(int top, int pool, int limit)
     {
-        await Memory(options: new MnemosyneOptions { CandidatePool = pool }).RecallAsync(TestData.Query() with { Top = top }, CancellationToken.None);
+        _ = await Memory(options: new MnemosyneOptions { CandidatePool = pool }).RecallAsync(TestData.Query() with { Top = top }, CancellationToken.None);
 
         Assert.Equal(limit, _store.Searched!.Value.Limit);
     }
@@ -388,7 +394,7 @@ public sealed class ReasonletMemoryTests
         Assert.Equal(0, _store.Calls);
     }
 
-    public static TheoryData<float[]> WrongLengths() => new() { new[] { 0.6f, 0.8f }, new[] { 0.6f, 0.8f, 0f, 0f } };
+    public static TheoryData<float[]> WrongLengths() => new() { TwoDimensions, FourDimensions };
 
     [Theory]
     [MemberData(nameof(WrongLengths))]
@@ -413,7 +419,7 @@ public sealed class ReasonletMemoryTests
     public async Task TheLengthCheckUsesTheStoresDimension()
     {
         _store.Dimensions = 2;
-        _generator.Respond = () => new([new Embedding<float>(new[] { 0.6f, 0.8f })]);
+        _generator.Respond = () => new([new Embedding<float>(TwoDimensions)]);
 
         Assert.True((await Memory().RecallAsync(TestData.Query(), CancellationToken.None)).IsSuccess);
         Assert.Equal([0.6f, 0.8f], _store.Searched!.Value.Embedding);
@@ -468,7 +474,7 @@ public sealed class ReasonletMemoryTests
     {
         var extractor = FakeIntentExtractor.Answering("extracted", 1.0);
 
-        await Memory(extractor).RememberAsync(TestData.Capture() with { Intent = "caller" }, CancellationToken.None);
+        _ = await Memory(extractor).RememberAsync(TestData.Capture() with { Intent = "caller" }, CancellationToken.None);
 
         Assert.Equal("caller", _store.Remembered!.Intent);
         Assert.Empty(extractor.Questions);
@@ -477,7 +483,7 @@ public sealed class ReasonletMemoryTests
     [Fact]
     public async Task RememberUsesTheExtractorAtAnyConfidence()
     {
-        await Memory(FakeIntentExtractor.Answering("extracted", 0.1)).RememberAsync(TestData.Capture(), CancellationToken.None);
+        _ = await Memory(FakeIntentExtractor.Answering("extracted", 0.1)).RememberAsync(TestData.Capture(), CancellationToken.None);
 
         var entry = _store.Remembered!;
         Assert.Equal("extracted", entry.Intent);
@@ -488,7 +494,7 @@ public sealed class ReasonletMemoryTests
     [Fact]
     public async Task WithoutAnExtractorTheIntentIsUnspecified()
     {
-        await Memory().RememberAsync(TestData.Capture(), CancellationToken.None);
+        _ = await Memory().RememberAsync(TestData.Capture(), CancellationToken.None);
 
         Assert.Equal("unspecified", _store.Remembered!.Intent);
         Assert.Equal("unspecified", _store.Remembered.Capture.Intent);
@@ -497,7 +503,7 @@ public sealed class ReasonletMemoryTests
     [Fact]
     public async Task TheNameFallsBackToTheFirstLine()
     {
-        await Memory().RememberAsync(TestData.Capture() with { Question = "line one\nline two" }, CancellationToken.None);
+        _ = await Memory().RememberAsync(TestData.Capture() with { Question = "line one\nline two" }, CancellationToken.None);
 
         Assert.Equal("line one", _store.Remembered!.Name);
         Assert.Equal("line one", _store.Remembered.Capture.Name);
@@ -507,7 +513,7 @@ public sealed class ReasonletMemoryTests
     [Fact]
     public async Task AQuestionStartingWithANewlineUsesTheFirstNonEmptyLine()
     {
-        await Memory().RememberAsync(TestData.Capture() with { Question = "\n \r\n  real line \r\nmore" }, CancellationToken.None);
+        _ = await Memory().RememberAsync(TestData.Capture() with { Question = "\n \r\n  real line \r\nmore" }, CancellationToken.None);
 
         Assert.Equal("real line", _store.Remembered!.Name);
     }
@@ -518,7 +524,7 @@ public sealed class ReasonletMemoryTests
         // 199 letters, then a surrogate pair that straddles UTF-16 index 200, then more text.
         var question = new string('a', 199) + "\U0001F600" + "xyz";
 
-        await Memory().RememberAsync(TestData.Capture() with { Question = question }, CancellationToken.None);
+        _ = await Memory().RememberAsync(TestData.Capture() with { Question = question }, CancellationToken.None);
 
         Assert.Equal(new string('a', 199) + "\U0001F600", _store.Remembered!.Name);
     }
@@ -847,14 +853,14 @@ public sealed class ReasonletMemoryTests
     private async Task<bool> JudgeThroughAsync(string path, IReasonletEvaluator evaluator, CancellationToken ct)
     {
         var memory = Memory(evaluator: evaluator);
-        return path == "record"
+        return string.Equals(path, "record", StringComparison.Ordinal)
             ? (await memory.RecordExecutionAsync(Run() with { Question = "question", Answer = AnswerSentinel }, ct)).IsSuccess
             : (await memory.RememberAsync(TestData.Capture() with { Answer = AnswerSentinel }, ct)).IsSuccess;
     }
 
-    private bool Stored(string path) => path == "record" ? _store.Executed is not null : _store.Remembered is not null;
+    private bool Stored(string path) => string.Equals(path, "record", StringComparison.Ordinal) ? _store.Executed is not null : _store.Remembered is not null;
 
-    private ReasonletEvaluation? StoredEvaluation(string path) => path == "record" ? _store.Executed!.Value.Evaluation : _store.Remembered!.Evaluation;
+    private ReasonletEvaluation? StoredEvaluation(string path) => string.Equals(path, "record", StringComparison.Ordinal) ? _store.Executed!.Value.Evaluation : _store.Remembered!.Evaluation;
 
     [Fact]
     public async Task AJudgedRunReachesTheStoreWithTheEvaluation()
@@ -1005,11 +1011,11 @@ public sealed class ReasonletMemoryTests
     public async Task AnUnusableAnswerStoresTheRunUnjudgedWithTheAgentsVerdict(string path, string answer)
     {
         var evaluator = new FakeEvaluator();
-        var text = answer == "blank" ? " \t\n" : new string('a', ReasonletMemory.MaxAnswerLength + 1);
+        var text = string.Equals(answer, "blank", StringComparison.Ordinal) ? " \t\n" : new string('a', ReasonletMemory.MaxAnswerLength + 1);
 
         ReasonletVerdictSource source;
         bool success;
-        if (path == "record")
+        if (string.Equals(path, "record", StringComparison.Ordinal))
         {
             var run = Run() with { Question = "question", Answer = text };
             var result = await Memory(evaluator: evaluator).RecordExecutionAsync(run, CancellationToken.None);
@@ -1209,7 +1215,7 @@ public sealed class ReasonletMemoryTests
         var memory = Memory(evaluator: evaluator, clock: clock, options: new MnemosyneOptions { EvaluationTimeout = TimeSpan.FromSeconds(7) });
 
         ReasonletVerdictSource source;
-        if (path == "record")
+        if (string.Equals(path, "record", StringComparison.Ordinal))
         {
             var result = await memory.RecordExecutionAsync(Run() with { Question = "question", Answer = AnswerSentinel }, CancellationToken.None);
             source = result.Value.Source;
@@ -1237,13 +1243,13 @@ public sealed class ReasonletMemoryTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
         {
-            if (path == "record")
+            if (string.Equals(path, "record", StringComparison.Ordinal))
             {
-                await memory.RecordExecutionAsync(Run() with { Question = "question", Answer = AnswerSentinel }, cts.Token);
+                _ = await memory.RecordExecutionAsync(Run() with { Question = "question", Answer = AnswerSentinel }, cts.Token);
             }
             else
             {
-                await memory.RememberAsync(TestData.Capture() with { Answer = AnswerSentinel }, cts.Token);
+                _ = await memory.RememberAsync(TestData.Capture() with { Answer = AnswerSentinel }, cts.Token);
             }
         });
 
@@ -1267,9 +1273,8 @@ public sealed class ReasonletMemoryTests
     }
 
     /// <summary>Records a run, or remembers a capture, with the answer sentinel, and returns the receipt's verdict source.</summary>
-    private static async Task<ReasonletVerdictSource> SourceThroughAsync(ReasonletMemory memory, string path, CancellationToken ct) =>
-        path == "record"
-            ? (await memory.RecordExecutionAsync(Run() with { Question = "question", Answer = AnswerSentinel }, ct)).Value.Source
+    private static async Task<ReasonletVerdictSource> SourceThroughAsync(ReasonletMemory memory, string path, CancellationToken ct) => string.Equals(path, "record", StringComparison.Ordinal)
+        ? (await memory.RecordExecutionAsync(Run() with { Question = "question", Answer = AnswerSentinel }, ct)).Value.Source
             : (await memory.RememberAsync(TestData.Capture() with { Answer = AnswerSentinel }, ct)).Value.Source;
 
     [Theory]
@@ -1439,7 +1444,7 @@ public sealed class ReasonletMemoryTests
         };
         var memory = Memory(evaluator: evaluator, clock: clock, options: new MnemosyneOptions { EvaluationTimeout = Timeout.InfiniteTimeSpan });
 
-        var succeeded = path == "record"
+        var succeeded = string.Equals(path, "record", StringComparison.Ordinal)
             ? (await memory.RecordExecutionAsync(Run() with { Question = "question", Answer = AnswerSentinel }, cts.Token)).IsSuccess
             : (await memory.RememberAsync(TestData.Capture() with { Answer = AnswerSentinel }, cts.Token)).IsSuccess;
 
@@ -1456,7 +1461,7 @@ public sealed class ReasonletMemoryTests
         yield return provenance.Source;
         yield return provenance.RunId;
         yield return provenance.SubjectId;
-        foreach (var (key, value) in provenance.Tags ?? new Dictionary<string, string>())
+        foreach (var (key, value) in provenance.Tags ?? new Dictionary<string, string>(StringComparer.Ordinal))
         {
             yield return key;
             yield return value;
@@ -1509,7 +1514,7 @@ public sealed class ReasonletMemoryTests
         Assert.True(succeeded);
         Assert.Equal(AnswerSentinel, Assert.Single(evaluator.Requests).Answer);
         IEnumerable<string?> texts;
-        if (path == "record")
+        if (string.Equals(path, "record", StringComparison.Ordinal))
         {
             var (scope, _, _, provenance, evaluation, _) = _store.Executed!.Value;
             Assert.Equal(FakeEvaluator.Verdict, evaluation);

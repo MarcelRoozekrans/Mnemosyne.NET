@@ -9,15 +9,28 @@ public class IdTests
     // timestamp prefix only sorts correctly when compared as big-endian bytes.
     private static byte[] Timestamp(Guid g) => g.ToByteArray(bigEndian: true)[..6];
 
-    private static int ByteOrder(Guid x, Guid y) =>
-        x.ToByteArray(bigEndian: true).AsSpan().SequenceCompareTo(y.ToByteArray(bigEndian: true));
+    private static int ByteOrder(Guid x, Guid y)
+    {
+        var left = x.ToByteArray(bigEndian: true);
+        var right = y.ToByteArray(bigEndian: true);
+        for (var i = 0; i < left.Length; i++)
+        {
+            var order = left[i].CompareTo(right[i]);
+            if (order != 0)
+            {
+                return order;
+            }
+        }
+
+        return 0;
+    }
 
     [Fact]
     public void ReasonletId_New_IsVersion7AndAscending()
     {
         var a = ReasonletId.New();
         var b = ReasonletId.New();
-        while (Timestamp(a.Value).SequenceEqual(Timestamp(b.Value)))
+        while (Enumerable.SequenceEqual(Timestamp(a.Value), Timestamp(b.Value)))
         {
             b = ReasonletId.New();
         }
@@ -37,7 +50,7 @@ public class IdTests
     {
         var a = ExecutionId.New();
         var b = ExecutionId.New();
-        while (Timestamp(a.Value).SequenceEqual(Timestamp(b.Value)))
+        while (Enumerable.SequenceEqual(Timestamp(a.Value), Timestamp(b.Value)))
         {
             b = ExecutionId.New();
         }

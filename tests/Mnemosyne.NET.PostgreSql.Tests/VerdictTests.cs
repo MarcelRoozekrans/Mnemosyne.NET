@@ -47,7 +47,7 @@ public sealed class VerdictTests(PgVectorFixture fixture) : IClassFixture<PgVect
         var evaluation = evaluated is { } judged ? new ReasonletEvaluation(judged, 0.5, "judge") : (ReasonletEvaluation?)null;
         var run = await AppendAsync(store, scope, r.Id, agent, evaluation);
         bool? worked = feedback switch { "true" => true, "false" => false, _ => null };
-        if (feedback != "none")
+        if (!string.Equals(feedback, "none", StringComparison.Ordinal))
         {
             Assert.True((await store.AppendFeedbackAsync(scope, run, new ReasonletFeedback(0.5, 0.5, 0.5, worked), Ct)).IsSuccess);
         }
@@ -543,7 +543,7 @@ public sealed class VerdictTests(PgVectorFixture fixture) : IClassFixture<PgVect
         Assert.Equal((model.RunCount, model.Successes, model.LastSuccessAt, model.LastExecutedAt), await MetricsRowAsync(id));
         foreach (var run in model.Runs)
         {
-            Assert.Equal(run.Effective, await Entries.ScalarAsync<bool>(fixture.DataSource, "SELECT success FROM mnemosyne.reasonlet_executions WHERE id = $1", run.Id.Value));
+            Assert.Equal(run.Effective, await Entries.ScalarAsync<bool, Guid>(fixture.DataSource, "SELECT success FROM mnemosyne.reasonlet_executions WHERE id = $1", run.Id.Value));
         }
 
         Assert.Equal(
@@ -581,6 +581,8 @@ public sealed class VerdictTests(PgVectorFixture fixture) : IClassFixture<PgVect
     /// </summary>
     private async Task WaitForWaiterAsync(int? holderPid, string table)
     {
+        // Boxed once, not on every poll.
+        object[] parameters = [holderPid ?? -1, table];
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed < WaitLimit)
         {
@@ -593,8 +595,7 @@ public sealed class VerdictTests(PgVectorFixture fixture) : IClassFixture<PgVect
                       AND a.wait_event_type = 'Lock'
                       AND ($1 < 0 OR $1 = ANY(pg_blocking_pids(a.pid))))
                 """,
-                holderPid ?? -1,
-                table))
+                parameters))
             {
                 return;
             }
@@ -826,8 +827,8 @@ public sealed class VerdictTests(PgVectorFixture fixture) : IClassFixture<PgVect
 
         public int EraseVisitor()
         {
-            var removed = Runs.Where(r => r.Subject == Visitor).ToList();
-            Runs.RemoveAll(r => r.Subject == Visitor);
+            var removed = Runs.Where(r => string.Equals(r.Subject, Visitor, StringComparison.Ordinal)).ToList();
+            Runs.RemoveAll(r => string.Equals(r.Subject, Visitor, StringComparison.Ordinal));
             if (removed.Count == 0)
             {
                 return 0;

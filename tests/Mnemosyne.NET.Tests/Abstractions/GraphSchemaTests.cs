@@ -31,7 +31,7 @@ public class GraphSchemaTests
                 Type = "tool",
                 Name = "Search",
                 Tool = "search",
-                Properties = new Dictionary<string, JsonElement> { ["node.retries"] = Json("3") },
+                Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["node.retries"] = Json("3") },
             },
             new ReasonletNode { Id = "n2", Type = "answer" },
         ],
@@ -42,11 +42,11 @@ public class GraphSchemaTests
                 From = "n1",
                 To = "n2",
                 Condition = "found",
-                Properties = new Dictionary<string, JsonElement> { ["edge.weight"] = Json("""{"x":[1,2.5,null,true]}""") },
+                Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["edge.weight"] = Json("""{"x":[1,2.5,null,true]}""") },
             },
         ],
         SchemaVersion = ReasonletGraph.CurrentSchemaVersion,
-        Properties = new Dictionary<string, JsonElement> { ["graph.owner"] = Json("\"team\"") },
+        Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["graph.owner"] = Json("\"team\"") },
     };
 
     private static ReasonletGraph Minimal() => new()
@@ -137,7 +137,7 @@ public class GraphSchemaTests
     public void NonBlankClass_MatchesCharIsWhiteSpaceForEveryChar()
     {
         var pattern = Json(SchemaText).GetProperty("$defs").GetProperty("nonBlankString").GetProperty("pattern").GetString()!;
-        var regex = new System.Text.RegularExpressions.Regex(pattern);
+        var regex = new System.Text.RegularExpressions.Regex(pattern, System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(10));
 
         for (var c = 0; c <= 0xFFFF; c++)
         {

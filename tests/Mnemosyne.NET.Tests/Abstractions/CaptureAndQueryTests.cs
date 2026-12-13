@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Xunit;
 using Mnemosyne.NET.Abstractions;
 using ZeroAlloc.Results;
@@ -27,7 +28,7 @@ public class CaptureAndQueryTests
     [Fact]
     public void Capture_BlankProvenanceTagKey_ReportsNestedPath()
     {
-        var tags = new Dictionary<string, string> { [" "] = "v" };
+        var tags = new Dictionary<string, string>(StringComparer.Ordinal) { [" "] = "v" };
         AssertInvalid((TestData.Capture() with { Provenance = new ReasonletProvenance { Source = "s", Tags = tags } }).Validate(), "Provenance.Tags[\" \"]");
     }
 
@@ -118,6 +119,10 @@ public class CaptureAndQueryTests
     [InlineData(null)]
     [InlineData(0.0)]
     [InlineData(1.0)]
+    [SuppressMessage(
+        "Performance",
+        "EPS05:Use in-modifier for a readonly struct",
+        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     public void Query_MinSimilarityAbsentOrOnTheBoundary_Passes(double? value) =>
         Assert.True((TestData.Query() with { MinSimilarity = value }).Validate().IsSuccess);
 

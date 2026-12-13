@@ -94,7 +94,7 @@ public sealed class VariantSimulationTests
 
         var chosen = await Simulate(options, seed);
 
-        Assert.True(chosen.Take(20).Count(c => c) >= 1, "the child was never tried in the first 20 rounds");
+        Assert.True(chosen.Take(20).Any(c => c), "the child was never tried in the first 20 rounds");
         Assert.True(chosen.Skip(Rounds - 100).Count(c => c) >= 60, "the child did not take over the last 100 rounds");
     }
 

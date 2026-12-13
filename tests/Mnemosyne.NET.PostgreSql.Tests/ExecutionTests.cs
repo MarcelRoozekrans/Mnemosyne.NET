@@ -421,7 +421,7 @@ public sealed class ExecutionTests(PgVectorFixture fixture) : IClassFixture<PgVe
     {
         for (var attempt = 0; attempt < 200; attempt++)
         {
-            var waiting = await Entries.ScalarAsync<long>(
+            var waiting = await Entries.ScalarAsync<long, int>(
                 fixture.DataSource,
                 "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND pid <> $1",
                 other.ProcessID);

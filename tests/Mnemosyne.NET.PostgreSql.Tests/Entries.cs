@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Mnemosyne.NET.Abstractions;
 using Npgsql;
@@ -22,9 +23,9 @@ internal static class Entries
                 Type = "tool",
                 Tool = "search",
                 Name = "Zoek <é>",
-                Properties = new Dictionary<string, JsonElement>
+                Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
                 {
-                    ["tool.args"] = JsonDocument.Parse("""{"z":1.50,"a":[1e2,true,null]}""").RootElement.Clone(),
+                    ["tool.args"] = JsonElement.Parse("""{"z":1.50,"a":[1e2,true,null]}"""),
                 },
             },
             new ReasonletNode { Id = "answer", Type = "answer", Name = $"answer-{variant}" },
@@ -38,9 +39,13 @@ internal static class Entries
         Source = "test-source",
         RunId = "run-1",
         SubjectId = "subject-1",
-        Tags = tags ?? new Dictionary<string, string> { ["z"] = "last", ["a"] = "first", ["é"] = "" },
+        Tags = tags ?? new Dictionary<string, string>(StringComparer.Ordinal) { ["z"] = "last", ["a"] = "first", ["é"] = "" },
     };
 
+    [SuppressMessage(
+        "Performance",
+        "EPS05:Use in-modifier for a readonly struct",
+        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     public static ReasonletStoreEntry Entry(
         ReasonletScope scope,
         ReasonletGraph? graph = null,
@@ -66,6 +71,14 @@ internal static class Entries
     public static async Task<T> ScalarAsync<T>(NpgsqlDataSource dataSource, string sql, params object[] parameters)
     {
         await using var command = Command(dataSource, sql, parameters);
+        return (T)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
+
+    /// <summary>Reads one scalar for a query with one parameter, which is passed as a typed parameter, unboxed.</summary>
+    public static async Task<T> ScalarAsync<T, TParameter>(NpgsqlDataSource dataSource, string sql, TParameter parameter)
+    {
+        await using var command = dataSource.CreateCommand(sql);
+        command.Parameters.Add(new NpgsqlParameter<TParameter> { TypedValue = parameter });
         return (T)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 

@@ -7,7 +7,7 @@ using Xunit;
 namespace Mnemosyne.NET.Tests.Chat;
 
 /// <summary>What the chat middleware does on a streamed call: the same preparation, and a capture only once the stream is read to the end.</summary>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class ReasonletChatClientStreamingTests : IAsyncDisposable
 {
     private const string Question = CaptureTestData.Question;

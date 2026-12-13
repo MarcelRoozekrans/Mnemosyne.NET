@@ -32,7 +32,7 @@ internal sealed class TelemetryCapture : IDisposable
     {
         _activityListener = new ActivityListener
         {
-            ShouldListenTo = source => source.Name == MnemosyneTelemetry.ActivitySourceName,
+            ShouldListenTo = source => string.Equals(source.Name, MnemosyneTelemetry.ActivitySourceName, StringComparison.Ordinal),
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
             ActivityStopped = activity =>
             {
@@ -47,7 +47,7 @@ internal sealed class TelemetryCapture : IDisposable
         {
             InstrumentPublished = (instrument, listener) =>
             {
-                if (instrument.Meter.Name == MnemosyneTelemetry.MeterName)
+                if (string.Equals(instrument.Meter.Name, MnemosyneTelemetry.MeterName, StringComparison.Ordinal))
                 {
                     listener.EnableMeasurementEvents(instrument);
                 }
@@ -71,8 +71,50 @@ internal sealed class TelemetryCapture : IDisposable
     /// <summary>The Mnemosyne measurements recorded in this test's trace, in the order they were recorded.</summary>
     public IReadOnlyList<CapturedMeasurement> Measurements => [.. _measurements];
 
+    /// <summary>
+    /// Returns every text the signals carry: each activity's names, status, trace state, links, tags, baggage and
+    /// events, and each measurement's instrument and tags, with every tag as its key and its invariant value.
+    /// </summary>
+    public static List<string?> EmittedTexts(IReadOnlyList<Activity> activities, IReadOnlyList<CapturedMeasurement> measurements)
+    {
+        var emitted = new List<string?>();
+        foreach (var activity in activities)
+        {
+            emitted.Add(activity.DisplayName);
+            emitted.Add(activity.OperationName);
+            emitted.Add(activity.StatusDescription);
+            emitted.Add(activity.TraceStateString);
+            foreach (var link in activity.Links)
+            {
+                emitted.Add(link.Context.TraceState);
+                AddTags(emitted, link.Tags ?? []);
+            }
+
+            AddTags(emitted, activity.TagObjects);
+            foreach (var item in activity.Baggage)
+            {
+                emitted.Add(item.Key);
+                emitted.Add(item.Value);
+            }
+
+            foreach (var recorded in activity.Events)
+            {
+                emitted.Add(recorded.Name);
+                AddTags(emitted, recorded.Tags);
+            }
+        }
+
+        foreach (var measurement in measurements)
+        {
+            emitted.Add(measurement.Instrument);
+            AddTags(emitted, measurement.Tags);
+        }
+
+        return emitted;
+    }
+
     /// <summary>The measurements of one instrument.</summary>
-    public IReadOnlyList<CapturedMeasurement> Of(string instrument) => [.. _measurements.Where(m => m.Instrument == instrument)];
+    public IReadOnlyList<CapturedMeasurement> Of(string instrument) => [.. _measurements.Where(m => string.Equals(m.Instrument, instrument, StringComparison.Ordinal))];
 
     public void Dispose()
     {
@@ -89,11 +131,20 @@ internal sealed class TelemetryCapture : IDisposable
             _measurements.Enqueue(new CapturedMeasurement(instrument.Name, value, tags.ToArray()));
         }
     }
+
+    private static void AddTags(List<string?> emitted, IEnumerable<KeyValuePair<string, object?>> tags)
+    {
+        foreach (var tag in tags)
+        {
+            emitted.Add(tag.Key);
+            emitted.Add(Convert.ToString(tag.Value, System.Globalization.CultureInfo.InvariantCulture));
+        }
+    }
 }
 
 /// <summary>One measurement, with its tags.</summary>
 internal sealed record CapturedMeasurement(string Instrument, double Value, KeyValuePair<string, object?>[] Tags)
 {
     /// <summary>The value of a tag, or null when the measurement has no such tag.</summary>
-    public object? Tag(string key) => Tags.FirstOrDefault(tag => tag.Key == key).Value;
+    public object? Tag(string key) => Tags.FirstOrDefault(tag => string.Equals(tag.Key, key, StringComparison.Ordinal)).Value;
 }

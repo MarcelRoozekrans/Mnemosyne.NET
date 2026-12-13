@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Xunit;
 using Mnemosyne.NET.Abstractions;
 using ZeroAlloc.Results;
@@ -31,42 +32,42 @@ public class LeafRecordTests
     [Fact]
     public void Provenance_BlankTagKey_ReportsIndex()
     {
-        var tags = new Dictionary<string, string> { ["ok"] = "1", [" "] = "2" };
+        var tags = new Dictionary<string, string>(StringComparer.Ordinal) { ["ok"] = "1", [" "] = "2" };
         AssertInvalid(new ReasonletProvenance { Source = "s", Tags = tags }.Validate(), "Tags[\" \"]");
     }
 
     [Fact]
     public void Provenance_EmptyTagKey_ReportsKey()
     {
-        var tags = new Dictionary<string, string> { [""] = "v" };
+        var tags = new Dictionary<string, string>(StringComparer.Ordinal) { [""] = "v" };
         AssertInvalid(new ReasonletProvenance { Source = "s", Tags = tags }.Validate(), "Tags[\"\"]");
     }
 
     [Fact]
     public void Provenance_NullTagValue_ReportsKey()
     {
-        var tags = new Dictionary<string, string> { ["k"] = null! };
+        var tags = new Dictionary<string, string>(StringComparer.Ordinal) { ["k"] = null! };
         AssertInvalid(new ReasonletProvenance { Source = "s", Tags = tags }.Validate(), "Tags[\"k\"]");
     }
 
     [Fact]
     public void Provenance_BlankTagValue_Passes()
     {
-        var tags = new Dictionary<string, string> { ["k"] = " " };
+        var tags = new Dictionary<string, string>(StringComparer.Ordinal) { ["k"] = " " };
         Assert.True(new ReasonletProvenance { Source = "s", Tags = tags }.Validate().IsSuccess);
     }
 
     [Fact]
     public void Provenance_TagKeyWithQuoteAndBackslash_IsEscapedInPath()
     {
-        var tags = new Dictionary<string, string> { ["a\"b\\c"] = null! };
+        var tags = new Dictionary<string, string>(StringComparer.Ordinal) { ["a\"b\\c"] = null! };
         AssertInvalid(new ReasonletProvenance { Source = "s", Tags = tags }.Validate(), "Tags[\"a\\\"b\\\\c\"]");
     }
 
     [Fact]
     public void Provenance_TagKeyWithNewline_IsEscapedInPath()
     {
-        var tags = new Dictionary<string, string> { ["a\nb"] = null! };
+        var tags = new Dictionary<string, string>(StringComparer.Ordinal) { ["a\nb"] = null! };
         AssertInvalid(new ReasonletProvenance { Source = "s", Tags = tags }.Validate(), "Tags[\"a\\u000Ab\"]");
     }
 
@@ -106,7 +107,7 @@ public class LeafRecordTests
     public void Provenance_Boundary_Passes()
     {
         Assert.True(new ReasonletProvenance { Source = "s" }.Validate().IsSuccess);
-        Assert.True(new ReasonletProvenance { Source = "s", RunId = "r", SubjectId = "u", Tags = new Dictionary<string, string> { ["k"] = "v" } }.Validate().IsSuccess);
+        Assert.True(new ReasonletProvenance { Source = "s", RunId = "r", SubjectId = "u", Tags = new Dictionary<string, string>(StringComparer.Ordinal) { ["k"] = "v" } }.Validate().IsSuccess);
     }
 
     [Fact]
@@ -263,6 +264,10 @@ public class LeafRecordTests
     [InlineData(null, 0L, "ReasonletsUnusedFor")]
     [InlineData(null, -1L, "ReasonletsUnusedFor")]
     [InlineData(1L, 0L, "ReasonletsUnusedFor")]
+    [SuppressMessage(
+        "Performance",
+        "EPS05:Use in-modifier for a readonly struct",
+        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     public void Retention_NotPositiveWindow_Fails(long? executionTicks, long? reasonletTicks, string path) =>
         AssertInvalid(
             new ReasonletRetention

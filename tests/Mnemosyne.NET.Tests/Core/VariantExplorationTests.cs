@@ -8,7 +8,7 @@ using ZeroAlloc.Results;
 namespace Mnemosyne.NET.Tests.Core;
 
 /// <summary>The Thompson-sampling pick of <see cref="VariantSelector"/>.</summary>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class VariantExplorationTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 23, 12, 0, 0, TimeSpan.Zero);
@@ -57,6 +57,31 @@ public sealed class VariantExplorationTests
             Metrics = new ReasonletMetrics(runs, successes, null, Now),
         };
 
+    private static ReasonletId[] Ids(IReadOnlyList<ReasonletMatch> matches)
+    {
+        var ids = new ReasonletId[matches.Count];
+        for (var i = 0; i < ids.Length; i++)
+        {
+            ids[i] = matches[i].Reasonlet.Id;
+        }
+
+        return ids;
+    }
+
+    private static Activity LastRecall(TelemetryCapture capture)
+    {
+        var activities = capture.Activities;
+        for (var i = activities.Count - 1; i >= 0; i--)
+        {
+            if (string.Equals(activities[i].OperationName, RecallTelemetry.RecallActivityName, StringComparison.Ordinal))
+            {
+                return activities[i];
+            }
+        }
+
+        throw new InvalidOperationException("No recall activity was captured.");
+    }
+
     private static async Task<IReadOnlyList<ReasonletMatch>> Rank(
         VariantSelector selector, ReasonletQuery query, params ReasonletCandidate[] candidates)
     {
@@ -91,7 +116,7 @@ public sealed class VariantExplorationTests
         var a = ReasonletId.New();
         var candidates = new[] { Candidate(a, 1, 1), Candidate(a, 2, 1), Candidate(ReasonletId.New(), 0, 0) };
 
-        await new VariantSelector(recording, new VariantSelectionOptions(), Ranking).RankAsync(Query() with { Top = 1 }, candidates, Ct);
+        _ = await new VariantSelector(recording, new VariantSelectionOptions(), Ranking).RankAsync(Query() with { Top = 1 }, candidates, Ct);
 
         Assert.Equal(3, recording.Seen!.Top);
         Assert.Equal(candidates, recording.SeenCandidates);
@@ -106,12 +131,12 @@ public sealed class VariantExplorationTests
             Candidate(a, 4, 2), Candidate(a, 4, 3), Candidate(a, 0, 0),
             Candidate(b, 6, 3), Candidate(b, 2, 1),
         };
-        var first = await Rank(Thompson(), Query(), candidates);
+        var first = Ids(await Rank(Thompson(), Query(), candidates));
 
         for (var i = 0; i < 20; i++)
         {
-            var again = await Rank(Thompson(), Query(), candidates);
-            Assert.Equal(first.Select(m => m.Reasonlet.Id), again.Select(m => m.Reasonlet.Id));
+            var again = Ids(await Rank(Thompson(), Query(), candidates));
+            Assert.Equal(first, again);
         }
     }
 
@@ -144,9 +169,9 @@ public sealed class VariantExplorationTests
         var runs = new List<(ReasonletId Id, object? Explored)>();
         foreach (var permutation in permutations)
         {
-            var shuffled = permutation.Select(i => variants[i]).ToArray();
+            var shuffled = Array.ConvertAll(permutation, i => variants[i]);
             var result = await RecallTelemetry.RunAsync(_ => Thompson().RankAsync(query, shuffled, Ct));
-            var activity = capture.Activities.Last(x => x.OperationName == RecallTelemetry.RecallActivityName);
+            var activity = LastRecall(capture);
             runs.Add((Assert.Single(result.Value).Reasonlet.Id, activity.GetTagItem(RecallTelemetry.VariantExploredTag)));
         }
 
@@ -241,7 +266,7 @@ public sealed class VariantExplorationTests
         var (a, b) = (ReasonletId.New(), ReasonletId.New());
         var candidates = new[] { Candidate(a, 1, 1), Candidate(a, 2, 1), Candidate(b, 0, 0), Candidate(b, 4, 4), Candidate(b, 9, 1) };
 
-        await Thompson(inner: recording).RankAsync(Query() with { Top = 1 }, candidates, Ct);
+        _ = await Thompson(inner: recording).RankAsync(Query() with { Top = 1 }, candidates, Ct);
 
         Assert.Equal(2, recording.Seen!.Top);
         Assert.Equal([a, b], recording.SeenCandidates!.Select(c => c.LineageId));
@@ -327,8 +352,8 @@ public sealed class VariantExplorationTests
             Candidate(b, 200, 180), Candidate(b, 100, 20),
         };
 
-        await RecallTelemetry.RunAsync(_ => Thompson(minTrials: 1).RankAsync(Query(), candidates, Ct));
-        var activity = Assert.Single(capture.Activities, x => x.OperationName == RecallTelemetry.RecallActivityName);
+        _ = await RecallTelemetry.RunAsync(_ => Thompson(minTrials: 1).RankAsync(Query(), candidates, Ct));
+        var activity = Assert.Single(capture.Activities, x => string.Equals(x.OperationName, RecallTelemetry.RecallActivityName, StringComparison.Ordinal));
 
         Assert.Equal(1, activity.GetTagItem(RecallTelemetry.VariantExploredTag));
         Assert.Equal(2, activity.GetTagItem(RecallTelemetry.VariantLineagesTag));
@@ -345,7 +370,7 @@ public sealed class VariantExplorationTests
         var candidates = new[] { Candidate(a, 1000, 10), strong };
 
         var matches = await RecallTelemetry.RunAsync(_ => Thompson().RankAsync(Query(), candidates, Ct));
-        var activity = Assert.Single(capture.Activities, x => x.OperationName == RecallTelemetry.RecallActivityName);
+        var activity = Assert.Single(capture.Activities, x => string.Equals(x.OperationName, RecallTelemetry.RecallActivityName, StringComparison.Ordinal));
 
         Assert.Equal(strong.Reasonlet.Id, Assert.Single(matches.Value).Reasonlet.Id);
         Assert.Equal(0, activity.GetTagItem(RecallTelemetry.VariantExploredTag));
@@ -359,9 +384,9 @@ public sealed class VariantExplorationTests
         var low = new ReasonletId(Guid.Parse("00000000-0000-0000-0000-000000000001"));
         var high = new ReasonletId(Guid.Parse("00000000-0000-0000-0000-000000000002"));
 
-        await RecallTelemetry.RunAsync(_ =>
+        _ = await RecallTelemetry.RunAsync(_ =>
             Thompson(minTrials: 1).RankAsync(Query(), [Candidate(a, 0, 0, id: high), Candidate(a, 0, 0, id: low)], Ct));
-        var activity = Assert.Single(capture.Activities, x => x.OperationName == RecallTelemetry.RecallActivityName);
+        var activity = Assert.Single(capture.Activities, x => string.Equals(x.OperationName, RecallTelemetry.RecallActivityName, StringComparison.Ordinal));
 
         Assert.Equal(0, activity.GetTagItem(RecallTelemetry.VariantExploredTag));
     }
@@ -378,8 +403,8 @@ public sealed class VariantExplorationTests
             Candidate(c, 0, 0, 0.9),
         };
 
-        await RecallTelemetry.RunAsync(_ => Thompson(minTrials: 1).RankAsync(Query() with { Top = 1 }, candidates, Ct));
-        var activity = Assert.Single(capture.Activities, x => x.OperationName == RecallTelemetry.RecallActivityName);
+        _ = await RecallTelemetry.RunAsync(_ => Thompson(minTrials: 1).RankAsync(Query() with { Top = 1 }, candidates, Ct));
+        var activity = Assert.Single(capture.Activities, x => string.Equals(x.OperationName, RecallTelemetry.RecallActivityName, StringComparison.Ordinal));
 
         Assert.Equal(1, activity.GetTagItem(RecallTelemetry.VariantLineagesTag));
         Assert.Equal(2, activity.GetTagItem(RecallTelemetry.VariantDroppedTag));
@@ -393,9 +418,9 @@ public sealed class VariantExplorationTests
         using var capture = new TelemetryCapture();
         var a = ReasonletId.New();
 
-        await RecallTelemetry.RunAsync(_ =>
+        _ = await RecallTelemetry.RunAsync(_ =>
             new VariantSelector(Inner(), new VariantSelectionOptions(), Ranking).RankAsync(Query(), [Candidate(a, 0, 0), Candidate(a, 1, 1)], Ct));
-        var activity = Assert.Single(capture.Activities, x => x.OperationName == RecallTelemetry.RecallActivityName);
+        var activity = Assert.Single(capture.Activities, x => string.Equals(x.OperationName, RecallTelemetry.RecallActivityName, StringComparison.Ordinal));
 
         Assert.Null(activity.GetTagItem(RecallTelemetry.VariantExploredTag));
         Assert.Equal(1, activity.GetTagItem(RecallTelemetry.VariantLineagesTag));
@@ -407,9 +432,9 @@ public sealed class VariantExplorationTests
         using var capture = new TelemetryCapture();
         var error = new MnemosyneError(MnemosyneErrorCode.Unavailable, "down");
 
-        await RecallTelemetry.RunAsync(_ =>
+        _ = await RecallTelemetry.RunAsync(_ =>
             Thompson(inner: new FailingSelector(error)).RankAsync(Query(), [Candidate(ReasonletId.New(), 0, 0)], Ct));
-        var activity = Assert.Single(capture.Activities, x => x.OperationName == RecallTelemetry.RecallActivityName);
+        var activity = Assert.Single(capture.Activities, x => string.Equals(x.OperationName, RecallTelemetry.RecallActivityName, StringComparison.Ordinal));
 
         Assert.Null(activity.GetTagItem(RecallTelemetry.VariantExploredTag));
         Assert.Null(activity.GetTagItem(RecallTelemetry.VariantLineagesTag));
@@ -423,7 +448,7 @@ public sealed class VariantExplorationTests
         Assert.NotNull(other);
         var a = ReasonletId.New();
 
-        await Thompson().RankAsync(Query(), [Candidate(a, 0, 0), Candidate(a, 1, 1)], Ct);
+        _ = await Thompson().RankAsync(Query(), [Candidate(a, 0, 0), Candidate(a, 1, 1)], Ct);
 
         Assert.Null(other.GetTagItem(RecallTelemetry.VariantExploredTag));
         Assert.Null(other.GetTagItem(RecallTelemetry.VariantLineagesTag));

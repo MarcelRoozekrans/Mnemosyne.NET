@@ -43,7 +43,7 @@ public sealed class ReasonletPostgreSqlStoreTests : IAsyncDisposable
         Assert.All(delays, delay => Assert.InRange(delay, 25.0 * attempt, 75.0 * attempt));
 
         // Jittered, not fixed: a thousand draws spread over most of the range.
-        Assert.True(delays.Max() - delays.Min() > 40.0 * attempt);
+        Assert.True(Enumerable.Max(delays) - Enumerable.Min(delays) > 40.0 * attempt);
     }
 
     [Fact]

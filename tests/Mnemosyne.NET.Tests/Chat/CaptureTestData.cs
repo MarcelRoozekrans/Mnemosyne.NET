@@ -13,9 +13,9 @@ internal static class CaptureTestData
     public static ChatMessage[] Refund() =>
     [
         new(ChatRole.User, Question),
-        new(ChatRole.Assistant, [new FunctionCallContent("c1", "orders.get", new Dictionary<string, object?> { ["id"] = 7 })]),
+        new(ChatRole.Assistant, [new FunctionCallContent("c1", "orders.get", new Dictionary<string, object?>(StringComparer.Ordinal) { ["id"] = 7 })]),
         new(ChatRole.Tool, [new FunctionResultContent("c1", "found")]),
-        new(ChatRole.Assistant, [new FunctionCallContent("c2", "payments.refund", new Dictionary<string, object?> { ["orderId"] = 7, ["amount"] = 20 })]),
+        new(ChatRole.Assistant, [new FunctionCallContent("c2", "payments.refund", new Dictionary<string, object?>(StringComparer.Ordinal) { ["orderId"] = 7, ["amount"] = 20 })]),
         new(ChatRole.Tool, [new FunctionResultContent("c2", "refunded")]),
         new(ChatRole.Assistant, "Refunded."),
     ];
@@ -24,7 +24,7 @@ internal static class CaptureTestData
     public static ChatMessage[] RefundWithLookup() =>
     [
         new(ChatRole.User, Question),
-        new(ChatRole.Assistant, [new FunctionCallContent("l1", ReasonletTools.FindProcedureName, new Dictionary<string, object?> { ["question"] = "q", ["top"] = 3 })]),
+        new(ChatRole.Assistant, [new FunctionCallContent("l1", ReasonletTools.FindProcedureName, new Dictionary<string, object?>(StringComparer.Ordinal) { ["question"] = "q", ["top"] = 3 })]),
         new(ChatRole.Tool, [new FunctionResultContent("l1", "[]")]),
         .. Refund().Skip(1),
     ];

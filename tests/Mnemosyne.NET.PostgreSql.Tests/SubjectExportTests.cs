@@ -92,7 +92,11 @@ public sealed class SubjectExportTests(PgVectorFixture fixture) : IClassFixture<
                 break;
             }
 
-            seen.AddRange(page.Select(r => r.Definition.Id));
+            foreach (var r in page)
+            {
+                seen.Add(r.Definition.Id);
+            }
+
             after = page[^1].Definition.Id;
         }
 
@@ -231,7 +235,7 @@ public sealed class SubjectExportTests(PgVectorFixture fixture) : IClassFixture<
         var store = await MigratedStoreAsync();
         var scope = PgVectorFixture.NewScope();
         var owner = await RememberAsync(store, scope, "a", subject: "owner");
-        var tags = new Dictionary<string, string> { ["k"] = "v" };
+        var tags = new Dictionary<string, string>(StringComparer.Ordinal) { ["k"] = "v" };
 
         var agentOutcome = new ReasonletOutcome(false, TimeSpan.FromTicks(12345), 0.4);
         var agentOnly = await AppendAsync(store, scope, owner.Id, Subject, agentOutcome, tags: tags);
@@ -337,7 +341,11 @@ public sealed class SubjectExportTests(PgVectorFixture fixture) : IClassFixture<
                 break;
             }
 
-            seen.AddRange(page.Select(r => r.Id));
+            foreach (var r in page)
+            {
+                seen.Add(r.Id);
+            }
+
             after = page[^1].Id;
         }
 
@@ -387,42 +395,12 @@ public sealed class SubjectExportTests(PgVectorFixture fixture) : IClassFixture<
         const string C = "subject-c";
         var store = await MigratedStoreAsync();
         var scope = PgVectorFixture.NewScope();
-        var a1 = await RememberAsync(store, scope, "a1", subject: A);
-        var a2 = await RememberAsync(store, scope, "a2", subject: A);
-        await RememberAsync(store, scope, "a1v", parent: a1.Id, subject: A);
-        var b1 = await RememberAsync(store, scope, "b1", subject: B);
-        var b2 = await RememberAsync(store, scope, "b2", subject: B);
-        var c1 = await RememberAsync(store, scope, "c1", subject: C);
-        await AppendAsync(store, scope, a1.Id, B);
-        await AppendAsync(store, scope, a2.Id, C);
-        await AppendAsync(store, scope, a2.Id, A);
-        await AppendAsync(store, scope, b1.Id, A);
-        await AppendAsync(store, scope, b1.Id, A);
-        await AppendAsync(store, scope, b2.Id, C);
-        await AppendAsync(store, scope, c1.Id, A);
-        await AppendAsync(store, scope, c1.Id, B);
-        var bOnA = await RememberAsync(store, scope, "bOnA", parent: a1.Id, subject: B);
-        await AppendAsync(store, scope, bOnA.Id, A);
-        var aOnB = await RememberAsync(store, scope, "aOnB", parent: b1.Id, subject: A);
-        await AppendAsync(store, scope, aOnB.Id, B);
+        // A, B and C each own Reasonlets and run each other's; B also versions A's Reasonlet, and A versions B's.
+        var (b1, bOnA, aOnB) = await SeedThreeSubjectsAsync(store, scope, A, B, C);
 
-        var exportedRecords = new List<ReasonletRecord>();
-        var exportedReasonlets = new List<Guid>();
-        ReasonletId? afterReasonlet = null;
-        while ((await store.ListSubjectReasonletsAsync(scope, A, 2, afterReasonlet, Ct)).Value is { Count: > 0 } page)
-        {
-            exportedRecords.AddRange(page);
-            exportedReasonlets.AddRange(page.Select(r => r.Definition.Id.Value));
-            afterReasonlet = page[^1].Definition.Id;
-        }
-
-        var exportedRuns = new List<Guid>();
-        ExecutionId? afterRun = null;
-        while ((await store.ListSubjectExecutionsAsync(scope, A, 3, afterRun, Ct)).Value is { Count: > 0 } page)
-        {
-            exportedRuns.AddRange(page.Select(r => r.Id.Value));
-            afterRun = page[^1].Id;
-        }
+        var exportedRecords = await ExportReasonletsAsync(store, scope, A, pageSize: 2);
+        var exportedReasonlets = exportedRecords.ConvertAll(r => r.Definition.Id.Value);
+        var exportedRuns = await ExportRunIdsAsync(store, scope, A, pageSize: 3);
 
         var allReasonlets = await IdsAsync("SELECT id FROM mnemosyne.reasonlets WHERE scope = $1", scope.Value);
         var allRuns = await IdsAsync("SELECT id FROM mnemosyne.reasonlet_executions WHERE scope = $1", scope.Value);
@@ -447,6 +425,31 @@ public sealed class SubjectExportTests(PgVectorFixture fixture) : IClassFixture<
         Assert.Equal(b1.Id, exportedRecords.Single(r => r.Definition.Id == aOnB.Id).Definition.ParentId);
         Assert.DoesNotContain(aOnB.Id.Value, reasonletsAfter);
         Assert.Contains(b1.Id.Value, reasonletsAfter);
+    }
+
+    private static async Task<(ReasonletReceipt B1, ReasonletReceipt BOnA, ReasonletReceipt AOnB)> SeedThreeSubjectsAsync(
+        ReasonletPostgreSqlStore store, ReasonletScope scope, string subjectA, string subjectB, string subjectC)
+    {
+        var a1 = await RememberAsync(store, scope, "a1", subject: subjectA);
+        var a2 = await RememberAsync(store, scope, "a2", subject: subjectA);
+        await RememberAsync(store, scope, "a1v", parent: a1.Id, subject: subjectA);
+        var b1 = await RememberAsync(store, scope, "b1", subject: subjectB);
+        var b2 = await RememberAsync(store, scope, "b2", subject: subjectB);
+        var c1 = await RememberAsync(store, scope, "c1", subject: subjectC);
+        await AppendAsync(store, scope, a1.Id, subjectB);
+        await AppendAsync(store, scope, a2.Id, subjectC);
+        await AppendAsync(store, scope, a2.Id, subjectA);
+        await AppendAsync(store, scope, b1.Id, subjectA);
+        await AppendAsync(store, scope, b1.Id, subjectA);
+        await AppendAsync(store, scope, b2.Id, subjectC);
+        await AppendAsync(store, scope, c1.Id, subjectA);
+        await AppendAsync(store, scope, c1.Id, subjectB);
+        var bOnA = await RememberAsync(store, scope, "bOnA", parent: a1.Id, subject: subjectB);
+        await AppendAsync(store, scope, bOnA.Id, subjectA);
+        var aOnB = await RememberAsync(store, scope, "aOnB", parent: b1.Id, subject: subjectA);
+        await AppendAsync(store, scope, aOnB.Id, subjectB);
+
+        return (b1, bOnA, aOnB);
     }
 
     private async Task<List<Guid>> IdsAsync(string sql, params object[] parameters)
@@ -503,5 +506,38 @@ public sealed class SubjectExportTests(PgVectorFixture fixture) : IClassFixture<
         var result = await store.RememberAsync(entry, Ct);
         Assert.True(result.IsSuccess, result.IsFailure ? result.Error.ToString() : null);
         return result.Value;
+    }
+
+    /// <summary>Pages through every Reasonlet of the subject, <paramref name="pageSize"/> at a time.</summary>
+    private static async Task<List<ReasonletRecord>> ExportReasonletsAsync(
+        ReasonletPostgreSqlStore store, ReasonletScope scope, string subject, int pageSize)
+    {
+        var records = new List<ReasonletRecord>();
+        ReasonletId? after = null;
+        while ((await store.ListSubjectReasonletsAsync(scope, subject, pageSize, after, Ct)).Value is { Count: > 0 } page)
+        {
+            records.AddRange(page);
+            after = page[^1].Definition.Id;
+        }
+
+        return records;
+    }
+
+    /// <summary>Pages through the ids of every run of the subject, <paramref name="pageSize"/> at a time.</summary>
+    private static async Task<List<Guid>> ExportRunIdsAsync(ReasonletPostgreSqlStore store, ReasonletScope scope, string subject, int pageSize)
+    {
+        var ids = new List<Guid>();
+        ExecutionId? after = null;
+        while ((await store.ListSubjectExecutionsAsync(scope, subject, pageSize, after, Ct)).Value is { Count: > 0 } page)
+        {
+            foreach (var run in page)
+            {
+                ids.Add(run.Id.Value);
+            }
+
+            after = page[^1].Id;
+        }
+
+        return ids;
     }
 }

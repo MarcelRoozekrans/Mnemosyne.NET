@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Xunit;
 using Mnemosyne.NET.Abstractions;
 using Mnemosyne.NET.Tests.Abstractions;
@@ -24,6 +25,10 @@ public sealed class ReasonletSelectorTests
         new(runs, successes, null, Now, judgedRuns, judgedSuccesses);
 
     // The phase 1.6 formula, before agent verdicts were weighted: every run counts in full.
+    [SuppressMessage(
+        "Performance",
+        "EPS05:Use in-modifier for a readonly struct",
+        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     private static double UnweightedRate(ReasonletMetrics own, ReasonletMetrics? parent, double k)
     {
         var prior = parent is { } p ? Math.Max((p.Successes + (k * 0.5)) / (p.Runs + k), 0.5) : 0.5;
@@ -44,6 +49,10 @@ public sealed class ReasonletSelectorTests
 
     private static readonly ReasonletRankingOptions FullAgentWeight = new() { AgentVerdictWeight = 1 };
 
+    [SuppressMessage(
+        "Performance",
+        "EPS05:Use in-modifier for a readonly struct",
+        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     private static ReasonletCandidate Candidate(double similarity, ReasonletMetrics? metrics = null, ReasonletMetrics? parent = null, ReasonletId? id = null) =>
         new()
         {

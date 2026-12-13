@@ -207,15 +207,16 @@ public sealed class VariantSelectionRegistrationTests
         Assert.Equal(1, DisposableSelector.Disposed);
     }
 
-    private static IReadOnlyList<int> Picks(IReasonletSelector selector, IReadOnlyList<ReasonletCandidate> candidates)
+    private static List<int> Picks(IReasonletSelector selector, IReadOnlyList<ReasonletCandidate> candidates)
     {
+        var list = candidates.ToList();
         var picks = new List<int>();
         for (var round = 0; round < 20; round++)
         {
             var result = selector.RankAsync(TestData.Query() with { Top = 10, Question = "question " + round }, candidates, TestContext.Current.CancellationToken)
                 .AsTask().GetAwaiter().GetResult();
             Assert.True(result.IsSuccess);
-            picks.Add(candidates.ToList().FindIndex(c => c.Reasonlet.Id == result.Value[0].Reasonlet.Id));
+            picks.Add(list.FindIndex(c => c.Reasonlet.Id == result.Value[0].Reasonlet.Id));
         }
 
         return picks;

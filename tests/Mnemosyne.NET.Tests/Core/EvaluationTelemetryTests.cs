@@ -13,14 +13,16 @@ namespace Mnemosyne.NET.Tests.Core;
 /// class runs in the recall telemetry's non-parallel collection, so that the tests without a listener really run with
 /// none attached.
 /// </remarks>
-[Collection(nameof(RecallTelemetryCollection))]
-public sealed class EvaluationTelemetryTests
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
+public sealed class EvaluationTelemetryTests : IDisposable
 {
     private const string Evaluate = "mnemosyne.evaluate";
 
     private readonly FakeStore _store = new();
     private readonly FakeSelector _selector = new();
     private readonly FakeEmbeddingGenerator _generator = new();
+
+    public void Dispose() => _generator.Dispose();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -62,7 +64,7 @@ public sealed class EvaluationTelemetryTests
     {
         var evaluator = new FakeEvaluator
         {
-            Respond = outage == "timeout"
+            Respond = string.Equals(outage, "timeout", StringComparison.Ordinal)
                 ? () => throw new TaskCanceledException("timed out")
                 : () => Result<ReasonletEvaluation, MnemosyneError>.Failure(new(MnemosyneErrorCode.Unavailable, "down")),
         };
@@ -159,7 +161,7 @@ public sealed class EvaluationTelemetryTests
         var memory = new ReasonletMemory(_store, _selector, _generator, null, new WaitingEvaluator(clock.Fire), new MnemosyneOptions(), clock);
         using var capture = new TelemetryCapture();
 
-        var succeeded = path == "record"
+        var succeeded = string.Equals(path, "record", StringComparison.Ordinal)
             ? (await memory.RecordExecutionAsync(Run() with { Question = "question", Answer = "answer" }, Ct)).IsSuccess
             : (await memory.RememberAsync(TestData.Capture() with { Answer = "answer" }, Ct)).IsSuccess;
 
@@ -198,9 +200,8 @@ public sealed class EvaluationTelemetryTests
         AssertMeasurements(capture, "Unavailable", evaluator: null);
     }
 
-    private async Task<ReasonletVerdictSource> SourceAsync(ReasonletMemory memory, string path) =>
-        path == "record"
-            ? (await memory.RecordExecutionAsync(Run() with { Question = "question", Answer = "answer" }, Ct)).Value.Source
+    private static async Task<ReasonletVerdictSource> SourceAsync(ReasonletMemory memory, string path) => string.Equals(path, "record", StringComparison.Ordinal)
+        ? (await memory.RecordExecutionAsync(Run() with { Question = "question", Answer = "answer" }, Ct)).Value.Source
             : (await memory.RememberAsync(TestData.Capture() with { Answer = "answer" }, Ct)).Value.Source;
 
     public static TheoryData<string, string> UnusableAnswers() => new()
@@ -216,12 +217,12 @@ public sealed class EvaluationTelemetryTests
     public async Task AnUnusableAnswerCountsASkipAndStartsNoEvaluation(string path, string answer)
     {
         const string Sentinel = "skipped answer sentinel";
-        var text = answer == "blank" ? "   " : Sentinel + new string('a', ReasonletMemory.MaxAnswerLength);
+        var text = string.Equals(answer, "blank", StringComparison.Ordinal) ? "   " : Sentinel + new string('a', ReasonletMemory.MaxAnswerLength);
         var evaluator = new FakeEvaluator();
         var memory = Memory(evaluator);
         using var capture = new TelemetryCapture();
 
-        var succeeded = path == "record"
+        var succeeded = string.Equals(path, "record", StringComparison.Ordinal)
             ? (await memory.RecordExecutionAsync(Run() with { Question = "question", Answer = text }, Ct)).IsSuccess
             : (await memory.RememberAsync(TestData.Capture() with { Answer = text }, Ct)).IsSuccess;
 
@@ -284,7 +285,7 @@ public sealed class EvaluationTelemetryTests
         else
         {
             Assert.True(await JudgeThroughAsync("record", evaluator, Ct));
-            Assert.Equal(response == "verdict" ? FakeEvaluator.Verdict : null, _store.Executed!.Value.Evaluation);
+            Assert.Equal(string.Equals(response, "verdict", StringComparison.Ordinal) ? FakeEvaluator.Verdict : null, _store.Executed!.Value.Evaluation);
         }
     }
 
@@ -317,7 +318,7 @@ public sealed class EvaluationTelemetryTests
     private async Task<bool> JudgeThroughAsync(string path, IReasonletEvaluator evaluator, CancellationToken ct)
     {
         var memory = Memory(evaluator);
-        return path == "record"
+        return string.Equals(path, "record", StringComparison.Ordinal)
             ? (await memory.RecordExecutionAsync(Run() with { Question = "question", Answer = "answer" }, ct)).IsSuccess
             : (await memory.RememberAsync(TestData.Capture() with { Answer = "answer" }, ct)).IsSuccess;
     }

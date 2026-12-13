@@ -33,8 +33,8 @@ public sealed class ReasonletTranscriptGraphTests
             Calls(("c2", "B", [])), Results("c2"),
             Calls(("c3", "C", [])), Results("c3"));
 
-        Assert.Equal(["step-1", "step-2", "step-3"], graph.Nodes.Select(n => n.Id));
-        Assert.Equal(["A", "B", "C"], graph.Nodes.Select(n => n.Tool));
+        Assert.Equal(["step-1", "step-2", "step-3"], graph.Nodes.Select(n => n.Id), StringComparer.Ordinal);
+        Assert.Equal(["A", "B", "C"], graph.Nodes.Select(n => n.Tool), StringComparer.Ordinal);
         Assert.Equal([("step-1", "step-2"), ("step-2", "step-3")], graph.Edges.Select(e => (e.From, e.To)));
         Assert.All(graph.Edges, e => Assert.Null(e.Condition));
         Assert.All(graph.Edges, e => Assert.Null(e.Properties));
@@ -68,8 +68,8 @@ public sealed class ReasonletTranscriptGraphTests
         var graph = Graph(User("Q"), Calls(("c1", "z", ["x"]), ("c2", "a", ["y"]), ("c3", "a", ["x"])), Results("c1", "c2", "c3"));
         var reordered = Graph(User("Q"), Calls(("c3", "a", ["x"]), ("c1", "z", ["x"]), ("c2", "a", ["y"])), Results("c2", "c3", "c1"));
 
-        Assert.Equal(["a", "a", "z"], graph.Nodes.Select(n => n.Tool));
-        Assert.Equal(["""["x"]""", """["y"]""", """["x"]"""], graph.Nodes.Select(Arguments));
+        Assert.Equal(["a", "a", "z"], graph.Nodes.Select(n => n.Tool), StringComparer.Ordinal);
+        Assert.Equal(["""["x"]""", """["y"]""", """["x"]"""], graph.Nodes.Select(Arguments), StringComparer.Ordinal);
         Assert.Equal(Hash(graph), Hash(reordered));
     }
 
@@ -78,7 +78,7 @@ public sealed class ReasonletTranscriptGraphTests
     {
         var graph = Graph(User("Q"), Calls(("c1", "a", ["x", "y"]), ("c2", "a", ["x"])), Results("c1", "c2"));
 
-        Assert.Equal(["""["x"]""", """["x","y"]"""], graph.Nodes.Select(Arguments));
+        Assert.Equal(["""["x"]""", """["x","y"]"""], graph.Nodes.Select(Arguments), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class ReasonletTranscriptGraphTests
     {
         var graph = Graph(User("Q"), Calls(("c1", "b", []), ("c2", "a", []), ("c3", "a", [])), Results("c1", "c2", "c3"));
 
-        Assert.Equal(["a", "b"], graph.Nodes.Select(n => n.Tool));
+        Assert.Equal(["a", "b"], graph.Nodes.Select(n => n.Tool), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class ReasonletTranscriptGraphTests
             Calls(("c2", "B", [])), Results("c2"),
             Calls(("c3", "A", [])), Results("c3"));
 
-        Assert.Equal(["A", "B", "A"], graph.Nodes.Select(n => n.Tool));
+        Assert.Equal(["A", "B", "A"], graph.Nodes.Select(n => n.Tool), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class ReasonletTranscriptGraphTests
             Calls(("c1", "search", ["q"])), Results("c1"),
             Calls(("c2", "search", ["q", "page"])), Results("c2"));
 
-        Assert.Equal(["""["q"]""", """["page","q"]"""], graph.Nodes.Select(Arguments));
+        Assert.Equal(["""["q"]""", """["page","q"]"""], graph.Nodes.Select(Arguments), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public sealed class ReasonletTranscriptGraphTests
             Calls(("c1", "Search", ["q"])), Results("c1"),
             Calls(("c2", "search", ["q"])), Results("c2"));
 
-        Assert.Equal(["Search", "search"], graph.Nodes.Select(n => n.Tool));
+        Assert.Equal(["Search", "search"], graph.Nodes.Select(n => n.Tool), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -170,8 +170,8 @@ public sealed class ReasonletTranscriptGraphTests
         var okFirst = Graph(User("Q"), Calls(("c1", "A", []), ("c2", "B", [])), Results("c1", "c2"), Failed("c1"));
         var failedFirst = Graph(User("Q"), Calls(("c1", "A", []), ("c2", "B", [])), Failed("c1"), Results("c1", "c2"));
 
-        Assert.Equal(["A", "B"], okFirst.Nodes.Select(n => n.Tool));
-        Assert.Equal(["B"], failedFirst.Nodes.Select(n => n.Tool));
+        Assert.Equal(["A", "B"], okFirst.Nodes.Select(n => n.Tool), StringComparer.Ordinal);
+        Assert.Equal(["B"], failedFirst.Nodes.Select(n => n.Tool), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public sealed class ReasonletTranscriptGraphTests
             Calls(("0", "A", [])), Results("0"),
             Calls(("1", "B", [])), Results("1"));
 
-        Assert.Equal(["A", "B"], graph.Nodes.Select(n => n.Tool));
+        Assert.Equal(["A", "B"], graph.Nodes.Select(n => n.Tool), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -191,7 +191,7 @@ public sealed class ReasonletTranscriptGraphTests
     {
         var graph = Graph(User("Q"), Calls(("0", "A", [])), Results("0"), Calls(("0", "B", [])));
 
-        Assert.Equal(["A"], graph.Nodes.Select(n => n.Tool));
+        Assert.Equal(["A"], graph.Nodes.Select(n => n.Tool), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -211,7 +211,7 @@ public sealed class ReasonletTranscriptGraphTests
             Calls(("c3", "A", ["x"])), Results("c3"));
         var clean = Graph(User("Q"), Calls(("d1", "B", []), ("d2", "A", ["x"])), Results("d1", "d2"));
 
-        Assert.Equal(["A", "B"], retried.Nodes.Select(n => n.Tool));
+        Assert.Equal(["A", "B"], retried.Nodes.Select(n => n.Tool), StringComparer.Ordinal);
         Assert.Equal(Hash(clean), Hash(retried));
     }
 
@@ -226,7 +226,7 @@ public sealed class ReasonletTranscriptGraphTests
             Calls(("c5", "C", [])), Results("c5"),
             Calls(("c6", "A", [])), Results("c6"));
 
-        Assert.Equal(["A", "B", "C", "A"], graph.Nodes.Select(n => n.Tool));
+        Assert.Equal(["A", "B", "C", "A"], graph.Nodes.Select(n => n.Tool), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -237,7 +237,7 @@ public sealed class ReasonletTranscriptGraphTests
             Calls(("c1", "A", ["x"]), ("c2", "B", [])), Failed("c1"), Results("c2"),
             Calls(("c3", "A", ["y"])), Results("c3"));
 
-        Assert.Equal(["B", "A"], graph.Nodes.Select(n => n.Tool));
+        Assert.Equal(["B", "A"], graph.Nodes.Select(n => n.Tool), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -245,8 +245,8 @@ public sealed class ReasonletTranscriptGraphTests
     {
         var baseline = Hash(Graph(User("Q"), Calls(("c1", "A", ["x"])), Results("c1"), Calls(("c2", "B", [])), Results("c2")));
 
-        Assert.NotEqual(baseline, Hash(Graph(User("Q"), Calls(("c1", "B", [])), Results("c1"), Calls(("c2", "A", ["x"])), Results("c2"))));
-        Assert.NotEqual(baseline, Hash(Graph(User("Q"), Calls(("c1", "A", ["y"])), Results("c1"), Calls(("c2", "B", [])), Results("c2"))));
+        Assert.NotEqual(baseline, Hash(Graph(User("Q"), Calls(("c1", "B", [])), Results("c1"), Calls(("c2", "A", ["x"])), Results("c2"))), StringComparer.Ordinal);
+        Assert.NotEqual(baseline, Hash(Graph(User("Q"), Calls(("c1", "A", ["y"])), Results("c1"), Calls(("c2", "B", [])), Results("c2"))), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -334,7 +334,7 @@ public sealed class ReasonletTranscriptGraphTests
         var first = Hash(Graph(Run("x", "payments.refund")));
 
         Assert.Equal(first, Hash(Graph(Run("y", "payments.refund"))));
-        Assert.NotEqual(first, Hash(Graph(Run("x", "payments.void"))));
+        Assert.NotEqual(first, Hash(Graph(Run("x", "payments.void"))), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -369,7 +369,7 @@ public sealed class ReasonletTranscriptGraphTests
         [.. calls.Select(c => (AIContent)new FunctionCallContent(
             c.Id,
             c.Name,
-            c.Args.ToDictionary(a => a, _ => (object?)Guid.NewGuid().ToString())))]);
+            c.Args.ToDictionary(a => a, _ => (object?)Guid.NewGuid().ToString(), StringComparer.Ordinal)))]);
 
     internal static ChatMessage Results(params string[] ids) =>
         new(ChatRole.Tool, [.. ids.Select(id => (AIContent)new FunctionResultContent(id, "ok"))]);

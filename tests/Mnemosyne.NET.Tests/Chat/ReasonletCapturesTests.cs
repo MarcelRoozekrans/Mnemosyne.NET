@@ -5,7 +5,7 @@ using Xunit;
 namespace Mnemosyne.NET.Tests.Chat;
 
 /// <summary>The public count of a finished run that could not be handed to capture.</summary>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class ReasonletCapturesTests
 {
     [Fact]

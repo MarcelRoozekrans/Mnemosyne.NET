@@ -14,7 +14,7 @@ internal sealed class RunCounter : IDisposable
     {
         _listener.InstrumentPublished = (instrument, listener) =>
         {
-            if (instrument.Name == "mnemosyne.capture.runs")
+            if (string.Equals(instrument.Name, "mnemosyne.capture.runs", StringComparison.Ordinal))
             {
                 listener.EnableMeasurementEvents(instrument);
             }
@@ -25,11 +25,11 @@ internal sealed class RunCounter : IDisposable
             string? reason = null;
             foreach (var tag in tags)
             {
-                if (tag.Key == "mnemosyne.outcome")
+                if (string.Equals(tag.Key, "mnemosyne.outcome", StringComparison.Ordinal))
                 {
                     outcome = tag.Value as string;
                 }
-                else if (tag.Key == "mnemosyne.skip_reason")
+                else if (string.Equals(tag.Key, "mnemosyne.skip_reason", StringComparison.Ordinal))
                 {
                     reason = tag.Value as string;
                 }

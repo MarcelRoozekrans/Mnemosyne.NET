@@ -22,7 +22,7 @@ public sealed class FindProcedureFunctionTests
         Assert.Equal(
             "Looks up procedures that worked before for a similar question. Each has the tools it called, in order, with their argument names.",
             function.Description);
-        Assert.True(JsonElement.DeepEquals(JsonDocument.Parse(ExpectedSchema).RootElement, function.JsonSchema));
+        Assert.True(JsonElement.DeepEquals(JsonElement.Parse(ExpectedSchema), function.JsonSchema));
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public sealed class FindProcedureFunctionTests
         var steps = item.GetProperty("steps").EnumerateArray().ToArray();
         Assert.Equal(2, steps.Length);
         Assert.Equal("find_order", steps[0].GetProperty("tool").GetString());
-        Assert.Equal(["customerId", "status"], steps[0].GetProperty("arguments").EnumerateArray().Select(a => a.GetString()));
+        Assert.Equal(["customerId", "status"], steps[0].GetProperty("arguments").EnumerateArray().Select(a => a.GetString()), StringComparer.Ordinal);
         Assert.Equal("ping", steps[1].GetProperty("tool").GetString());
         Assert.Equal(JsonValueKind.Array, steps[1].GetProperty("arguments").ValueKind);
         Assert.Equal(0, steps[1].GetProperty("arguments").GetArrayLength());
@@ -125,7 +125,7 @@ public sealed class FindProcedureFunctionTests
     {
         var memory = new FakeReasonletMemory();
         var function = ReasonletTools.CreateFindProcedure(memory, Scope);
-        var arguments = new AIFunctionArguments();
+        var arguments = new AIFunctionArguments(StringComparer.Ordinal);
         if (question is not null)
         {
             arguments["question"] = Json("\"" + question + "\"");
@@ -253,7 +253,7 @@ public sealed class FindProcedureFunctionTests
         var first = Match();
         memory.RecallHandler = (query, _) => Task.FromResult(
             ZeroAlloc.Results.Result<IReadOnlyList<ReasonletMatch>, MnemosyneError>.Success(
-                query.Question == "one" ? [first] : []));
+                string.Equals(query.Question, "one", StringComparison.Ordinal) ? [first] : []));
         var function = new FindProcedureFunction(memory, Scope);
 
         await function.InvokeAsync(Args(("question", "one")), CancellationToken.None);
@@ -276,7 +276,7 @@ public sealed class FindProcedureFunctionTests
         var first = Match();
         memory.RecallHandler = (query, _) => Task.FromResult(
             ZeroAlloc.Results.Result<IReadOnlyList<ReasonletMatch>, MnemosyneError>.Success(
-                query.Question == "one" ? [first] : []));
+                string.Equals(query.Question, "one", StringComparison.Ordinal) ? [first] : []));
         var function = ReasonletTools.CreateFindProcedure(memory, Scope);
 
         await function.InvokeAsync(Args(("question", "one")), CancellationToken.None);
@@ -307,7 +307,7 @@ public sealed class FindProcedureFunctionTests
 
     private static AIFunctionArguments Args(params (string Key, object? Value)[] values)
     {
-        var arguments = new AIFunctionArguments();
+        var arguments = new AIFunctionArguments(StringComparer.Ordinal);
         foreach (var (key, value) in values)
         {
             arguments[key] = value;
@@ -316,7 +316,7 @@ public sealed class FindProcedureFunctionTests
         return arguments;
     }
 
-    private static JsonElement Json(string raw) => JsonDocument.Parse(raw).RootElement.Clone();
+    private static JsonElement Json(string raw) => JsonElement.Parse(raw);
 
     private static ReasonletMatch Match()
     {
@@ -357,6 +357,6 @@ public sealed class FindProcedureFunctionTests
             Id = id,
             Type = "tool",
             Tool = tool,
-            Properties = new Dictionary<string, JsonElement> { ["mnemosyne.arguments"] = Json(arguments) },
+            Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["mnemosyne.arguments"] = Json(arguments) },
         };
 }

@@ -5,13 +5,15 @@ using ZeroAlloc.Results;
 
 namespace Mnemosyne.NET.Tests.Core;
 
-public sealed class SubjectExportTests
+public sealed class SubjectExportTests : IDisposable
 {
     private static readonly ReasonletScope Scope = new("tenant");
 
     private readonly FakeStore _store = new();
     private readonly FakeSelector _selector = new();
     private readonly FakeEmbeddingGenerator _generator = new();
+
+    public void Dispose() => _generator.Dispose();
 
     private ReasonletMemory Memory() => new(_store, _selector, _generator, null, null, new MnemosyneOptions());
 
