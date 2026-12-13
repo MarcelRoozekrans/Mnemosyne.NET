@@ -66,6 +66,7 @@ public class MiddlewareBenchmarks : IDisposable
     private NoOpChatClient _inner = null!;
     private IChatClient _wrapped = null!;
     private IChatClient _wrappedWithRecall = null!;
+    private readonly List<ServiceProvider> _providers = [];
 
     [GlobalSetup]
     public void Setup()
@@ -88,6 +89,7 @@ public class MiddlewareBenchmarks : IDisposable
     private IChatClient Build(IReasonletMemory memory, ReasonletChatOptions options)
     {
         var services = new ServiceCollection().AddSingleton(memory).BuildServiceProvider();
+        _providers.Add(services);
         return new ChatClientBuilder(_inner).UseReasonlets(options).Build(services);
     }
 
@@ -101,12 +103,18 @@ public class MiddlewareBenchmarks : IDisposable
             Evidence = new ReasonletEvidence { Runs = 10, JudgedRuns = 4, UsesParentPrior = false },
         }).ToArray();
 
-    /// <summary>Disposes the clients the setup built.</summary>
+    /// <summary>
+    /// Disposes what the setup built: the two wrapped clients, which dispose the inner client they
+    /// delegate to, and the service providers.
+    /// </summary>
+    [GlobalCleanup]
     public void Dispose()
     {
         _wrappedWithRecall?.Dispose();
         _wrapped?.Dispose();
-        _inner?.Dispose();
+        foreach (var provider in _providers)
+            provider.Dispose();
+        _providers.Clear();
         GC.SuppressFinalize(this);
     }
 
