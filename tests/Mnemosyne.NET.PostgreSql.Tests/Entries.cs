@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Mnemosyne.NET.Abstractions;
 using Npgsql;
@@ -42,10 +41,6 @@ internal static class Entries
         Tags = tags ?? new Dictionary<string, string>(StringComparer.Ordinal) { ["z"] = "last", ["a"] = "first", ["é"] = "" },
     };
 
-    [SuppressMessage(
-        "Performance",
-        "EPS05:Use in-modifier for a readonly struct",
-        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     public static ReasonletStoreEntry Entry(
         ReasonletScope scope,
         ReasonletGraph? graph = null,

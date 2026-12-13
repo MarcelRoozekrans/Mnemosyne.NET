@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Mnemosyne.NET.Abstractions;
 using ZeroAlloc.Results;
 
@@ -134,10 +133,6 @@ internal static class ReasonletSuggestions
 
     /// <summary>Writes the match as a suggestion with the options' formatter, else the built-in format.</summary>
     /// <returns>The text, or null when the formatter threw.</returns>
-    [SuppressMessage(
-        "ErrorProne.NET",
-        "ERP022:Unobserved exception in a generic exception handler",
-        Justification = "A formatter that throws means no suggestion by design; the caller reports it as the formatter_failed outcome.")]
     private static string? Format(ReasonletSuggestionOptions options, ReasonletMatch match)
     {
         try

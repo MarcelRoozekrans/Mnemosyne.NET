@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Mnemosyne.NET;
 using Mnemosyne.NET.Abstractions;
 using Mnemosyne.Samples;
@@ -144,10 +143,6 @@ internal static class World
     private static ReasonletMetrics Next(ReasonletMetrics metrics, bool success) =>
         new(metrics.Runs + 1, metrics.Successes + (success ? 1 : 0), null, Now);
 
-    [SuppressMessage(
-        "Performance",
-        "EPS05:Use in-modifier for a readonly struct",
-        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     private static ReasonletCandidate Candidate(
         ReasonletId id,
         string name,

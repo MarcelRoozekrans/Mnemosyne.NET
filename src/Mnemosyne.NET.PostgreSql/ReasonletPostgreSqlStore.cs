@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Data;
 using System.Data.Async;
 using System.Data.Async.Adapters;
@@ -461,10 +460,6 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
     /// Derives a new run's verdict source and effective success, the rule the schema's check enforces on the row: a new
     /// run has no feedback yet, so the evaluator's verdict counts when there is one, and the agent's otherwise.
     /// </summary>
-    [SuppressMessage(
-        "Performance",
-        "EPS05:Use in-modifier for a readonly struct",
-        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     internal static (ReasonletVerdictSource Source, bool Success) Verdict(ReasonletOutcome outcome, ReasonletEvaluation? evaluation) =>
         evaluation is { } verdict ? (ReasonletVerdictSource.Evaluator, verdict.Success) : (ReasonletVerdictSource.Agent, outcome.Success);
 

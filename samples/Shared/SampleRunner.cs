@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Mnemosyne.NET.Abstractions;
 using ZeroAlloc.Results;
 
@@ -18,10 +17,6 @@ public static class SampleRunner
     /// A <see cref="SampleFailureException"/>, a <see cref="TimeoutException"/>, the limit or any other exception writes a
     /// <c>FAILED:</c> line to <paramref name="error"/> and returns 1, so a sample never ends in a crash.
     /// </summary>
-    [SuppressMessage(
-        "Correctness",
-        "EPC12:Suspicious exception handling: only the Message property is observed in the catch block",
-        Justification = "The FAILED line is a one-line summary by design: the exception's type name and message are what it reports.")]
     public static async Task<int> RunAsync(Func<CancellationToken, Task<int>> body, TimeSpan limit, TextWriter error)
     {
         using var cts = new CancellationTokenSource(limit);
@@ -77,10 +72,6 @@ public static class SampleRunner
     // Runs in a finally block, so it must not throw: an exception here would hide the one that got the sample there.
     // The erase does not take the run's token, so a timed-out run still cleans up.
     /// <summary>Erases the scope and reports whether that worked; a failed or throwing erase is reported, never thrown.</summary>
-    [SuppressMessage(
-        "Correctness",
-        "EPC12:Suspicious exception handling: only the Message property is observed in the catch block",
-        Justification = "The FAILED line is a one-line summary by design: the exception's type name and message are what it reports.")]
     public static async Task<bool> TryEraseAsync(IReasonletMemory memory, ReasonletScope scope, TextWriter output, TextWriter error)
     {
         try

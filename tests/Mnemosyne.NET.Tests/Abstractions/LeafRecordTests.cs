@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Xunit;
 using Mnemosyne.NET.Abstractions;
 using ZeroAlloc.Results;
@@ -264,10 +263,6 @@ public class LeafRecordTests
     [InlineData(null, 0L, "ReasonletsUnusedFor")]
     [InlineData(null, -1L, "ReasonletsUnusedFor")]
     [InlineData(1L, 0L, "ReasonletsUnusedFor")]
-    [SuppressMessage(
-        "Performance",
-        "EPS05:Use in-modifier for a readonly struct",
-        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     public void Retention_NotPositiveWindow_Fails(long? executionTicks, long? reasonletTicks, string path) =>
         AssertInvalid(
             new ReasonletRetention

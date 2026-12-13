@@ -23,6 +23,10 @@ dotnet_diagnostic.RS0026.severity = error
 dotnet_diagnostic.RS0027.severity = error
 dotnet_diagnostic.RS0036.severity = error
 dotnet_diagnostic.RS0037.severity = error
+# A readonly struct or member cannot be copied defensively. Enforced as build warnings
+# through EnforceCodeStyleInBuild in Directory.Build.props.
+dotnet_diagnostic.IDE0250.severity = warning
+dotnet_diagnostic.IDE0251.severity = warning
 
 # Test code. The rest of the analyzer set applies here as everywhere else.
 [tests/**.cs]

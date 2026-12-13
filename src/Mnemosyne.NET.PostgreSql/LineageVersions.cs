@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace Mnemosyne.NET.PostgreSql;
@@ -14,10 +13,6 @@ internal static class LineageVersions
     /// </summary>
     /// <param name="maxMinor">The highest minor among the lineage's well-formed versions, or null when there are none.</param>
     /// <param name="malformed">A version of the lineage that is not of the form <c>1.k</c>, or null when every version is.</param>
-    [SuppressMessage(
-        "Performance",
-        "EPS05:Use in-modifier for a readonly struct",
-        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     internal static string Next(decimal? maxMinor, string? malformed)
     {
         if (malformed is not null)

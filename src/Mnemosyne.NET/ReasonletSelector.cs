@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Mnemosyne.NET.Abstractions;
 using ZeroAlloc.Results;
 
@@ -97,10 +96,6 @@ public sealed class ReasonletSelector : IReasonletSelector
     /// way and smoothed with the neutral prior. At <c>w = 1</c> every run counts in full.
     /// </summary>
     /// <returns>The rate, and whether the parent's rate was the prior, which is when it is above 0.5.</returns>
-    [SuppressMessage(
-        "Performance",
-        "EPS05:Use in-modifier for a readonly struct",
-        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     internal static SmoothedRate SuccessRate(ReasonletMetrics own, ReasonletMetrics? parent, double priorWeight, double agentVerdictWeight)
     {
         var (prior, usesParentPrior) = Prior(parent, priorWeight, agentVerdictWeight);
@@ -114,10 +109,6 @@ public sealed class ReasonletSelector : IReasonletSelector
     /// accepts it even when rounding would make it 0.
     /// </summary>
     /// <returns>The two shape parameters.</returns>
-    [SuppressMessage(
-        "Performance",
-        "EPS05:Use in-modifier for a readonly struct",
-        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     internal static (double Alpha, double Beta) Posterior(ReasonletMetrics own, ReasonletMetrics? parent, double priorWeight, double agentVerdictWeight)
     {
         var (prior, _) = Prior(parent, priorWeight, agentVerdictWeight);
@@ -132,10 +123,6 @@ public sealed class ReasonletSelector : IReasonletSelector
         age <= TimeSpan.Zero ? 1.0 : Math.Pow(0.5, age / halfLife);
 
     // The prior of a version: its parent's smoothed rate when that is above 0.5, and 0.5 otherwise.
-    [SuppressMessage(
-        "Performance",
-        "EPS05:Use in-modifier for a readonly struct",
-        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     private static (double Prior, bool UsesParentPrior) Prior(ReasonletMetrics? parent, double priorWeight, double agentVerdictWeight)
     {
         var parentRate = parent is { } p ? Smooth(p, NeutralPrior, priorWeight, agentVerdictWeight) : NeutralPrior;
