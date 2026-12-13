@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.AI;
 using Mnemosyne.NET.Abstractions;
 
@@ -79,6 +80,10 @@ internal sealed class ReasonletCaptureProcessor(IReasonletMemory memory)
         ReasonletMemory.CutName(string.Join(" → ", ReasonletPromptFormatter.Steps(graph).Select(step => step.Label)));
 
     /// <summary>The run succeeded when its last assistant message has text and the model did not stop on a filter or the length.</summary>
+    [SuppressMessage(
+        "Performance",
+        "EPS05:Use in-modifier for a readonly struct",
+        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     private static bool Succeeded(List<ChatMessage> messages, ChatFinishReason? finish)
     {
         if (finish == ChatFinishReason.ContentFilter || finish == ChatFinishReason.Length)
@@ -175,10 +180,16 @@ internal sealed class ReasonletCaptureProcessor(IReasonletMemory memory)
         var kept = new List<ChatMessage>(messages.Count);
         foreach (var message in messages)
         {
-            var contents = message.Contents
-                .Where(content => content is not FunctionCallContent { Name: ReasonletTools.FindProcedureName }
+            var contents = new List<AIContent>(message.Contents.Count);
+            foreach (var content in message.Contents)
+            {
+                if (content is not FunctionCallContent { Name: ReasonletTools.FindProcedureName }
                     && !(content is FunctionResultContent result && lookups.Contains(result.CallId)))
-                .ToList();
+                {
+                    contents.Add(content);
+                }
+            }
+
             if (contents.Count == message.Contents.Count)
             {
                 kept.Add(message);

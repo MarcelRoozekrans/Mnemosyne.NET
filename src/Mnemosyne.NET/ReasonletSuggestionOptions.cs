@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Mnemosyne.NET.Abstractions;
 using Mnemosyne.NET.Abstractions.Validation;
 using ZeroAlloc.Results;
@@ -32,6 +33,10 @@ public sealed class ReasonletSuggestionOptions
         () => Check.NotNull(TimeProvider, nameof(TimeProvider)));
 
     /// <summary>The rules every recall setting shares: the similarity floor is in [0, 1] and the timeout is valid.</summary>
+    [SuppressMessage(
+        "Performance",
+        "EPS05:Use in-modifier for a readonly struct",
+        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     internal static UnitResult<MnemosyneError> ValidateRecall(double? minSimilarity, TimeSpan recallTimeout) => Check.All(
         () => minSimilarity is { } min ? Check.UnitInterval(min, nameof(MinSimilarity)) : UnitResult<MnemosyneError>.Success(),
         () => TimeoutCheck.Positive(recallTimeout, nameof(RecallTimeout)));

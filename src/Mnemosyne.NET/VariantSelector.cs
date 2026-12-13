@@ -100,7 +100,7 @@ public sealed class VariantSelector : IReasonletSelector
     private static Activity? RecallActivity()
     {
         var current = Activity.Current;
-        return current is { Source.Name: MnemosyneTelemetry.ActivitySourceName } && current.OperationName == RecallTelemetry.RecallActivityName
+        return current is { Source.Name: MnemosyneTelemetry.ActivitySourceName } && string.Equals(current.OperationName, RecallTelemetry.RecallActivityName, StringComparison.Ordinal)
             ? current
             : null;
     }

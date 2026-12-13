@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Mnemosyne.NET.Abstractions.Validation;
 using ZeroAlloc.Results;
 
@@ -19,6 +20,7 @@ namespace Mnemosyne.NET.Abstractions;
 /// How many judged runs succeeded. Between 0 and <paramref name="JudgedRuns"/>, and at most <paramref name="Successes"/>.
 /// The unjudged successes, <c>Successes - JudgedSuccesses</c>, must not exceed the unjudged runs, <c>Runs - JudgedRuns</c>.
 /// </param>
+[StructLayout(LayoutKind.Sequential)]
 public readonly record struct ReasonletMetrics(
     int Runs,
     int Successes,

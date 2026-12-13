@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Mnemosyne.NET.Abstractions;
 using ZeroAlloc.Results;
 
@@ -62,11 +63,32 @@ internal static class ReasonletSuggestions
         }
 
         using var telemetry = ChatTelemetry.Start(integration);
+        var query = new ReasonletQuery { Scope = scope, Question = question, Top = 1, MinSimilarity = options.MinSimilarity };
+        if (await RecallMatchAsync(memory, query, options, telemetry, ct).ConfigureAwait(false) is not { } match)
+        {
+            return null;
+        }
+
+        var text = Format(options, match);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            telemetry.FormatterFailed();
+            return null;
+        }
+
+        telemetry.Injected();
+        return new ReasonletSuggestion(match.Reasonlet.Id, text);
+    }
+
+    /// <summary>Recalls the best match within the timeout, reporting every outcome but an injection to the telemetry.</summary>
+    /// <returns>The match, or null when nothing is to be suggested.</returns>
+    private static async ValueTask<ReasonletMatch?> RecallMatchAsync(
+        IReasonletMemory memory, ReasonletQuery query, ReasonletSuggestionOptions options, ChatTelemetry telemetry, CancellationToken ct)
+    {
         var timeout = options.RecallTimeout;
         using var timer = timeout == Timeout.InfiniteTimeSpan ? null : new CancellationTokenSource(timeout, options.TimeProvider);
         using var linked = timer is null ? null : CancellationTokenSource.CreateLinkedTokenSource(ct, timer.Token);
         var token = linked?.Token ?? ct;
-        var query = new ReasonletQuery { Scope = scope, Question = question, Top = 1, MinSimilarity = options.MinSimilarity };
         Task<Result<IReadOnlyList<ReasonletMatch>, MnemosyneError>>? pending = null;
         Result<IReadOnlyList<ReasonletMatch>, MnemosyneError> recalled;
         try
@@ -107,25 +129,25 @@ internal static class ReasonletSuggestions
             return null;
         }
 
-        var match = recalled.Value[0];
-        string? text;
+        return recalled.Value[0];
+    }
+
+    /// <summary>Writes the match as a suggestion with the options' formatter, else the built-in format.</summary>
+    /// <returns>The text, or null when the formatter threw.</returns>
+    [SuppressMessage(
+        "ErrorProne.NET",
+        "ERP022:Unobserved exception in a generic exception handler",
+        Justification = "A formatter that throws means no suggestion by design; the caller reports it as the formatter_failed outcome.")]
+    private static string? Format(ReasonletSuggestionOptions options, ReasonletMatch match)
+    {
         try
         {
-            text = (options.Formatter ?? ReasonletPromptFormatter.Format)(match);
+            return (options.Formatter ?? ReasonletPromptFormatter.Format)(match);
         }
         catch (Exception)
         {
-            text = null;
-        }
-
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            telemetry.FormatterFailed();
             return null;
         }
-
-        telemetry.Injected();
-        return new ReasonletSuggestion(match.Reasonlet.Id, text);
     }
 
     /// <summary>

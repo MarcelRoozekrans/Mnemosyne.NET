@@ -72,7 +72,7 @@ internal static class ReasonletPromptFormatter
 
     private static Step ToStep(ReasonletNode node) => new(node.Tool ?? node.Name ?? node.Type, ArgumentsOf(node));
 
-    private static IReadOnlyList<string>? ArgumentsOf(ReasonletNode node)
+    private static List<string>? ArgumentsOf(ReasonletNode node)
     {
         if (node.Properties is null
             || !node.Properties.TryGetValue(ArgumentsProperty, out var element)
