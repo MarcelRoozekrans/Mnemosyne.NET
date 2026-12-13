@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Mnemosyne.NET;
 using Mnemosyne.NET.Abstractions;
 using Mnemosyne.Samples;
@@ -14,14 +15,13 @@ return await SampleRunner.RunAsync(Run, TimeSpan.FromMinutes(1), Console.Error);
 
 static async Task<int> Run(CancellationToken ct)
 {
-    var world = new World();
     var ranking = new ReasonletRankingOptions();
 
     // Act 1. The plain selector ranks every candidate on its own record, so the version with no runs scores as its
     // parent does and never beats it. Without a pick it never earns a run.
     Console.WriteLine("Act 1. ReasonletSelector alone: the incumbent has 200 runs, its new version has none.");
     var plain = new ReasonletSelector(ranking, new FixedTimeProvider());
-    var plainPicks = await world.Simulate(plain, ct);
+    var plainPicks = await World.Simulate(plain, ct);
     var plainChild = plainPicks.Count(c => c);
     Console.WriteLine($"  New version chosen in {plainChild} of {World.Rounds} rounds.");
     RequireEqual(plainChild, 0, "Act 1: the rounds in which the new version was chosen");
@@ -30,7 +30,7 @@ static async Task<int> Run(CancellationToken ct)
     Console.WriteLine("Act 2. VariantSelector without exploration: one match per lineage.");
     var none = new VariantSelector(plain, new VariantSelectionOptions(), ranking);
     var matches = Require(
-        await none.RankAsync(World.Query(0), world.Candidates(World.Incumbent, World.Child), ct),
+        await none.RankAsync(World.Query(0), World.Candidates(World.Incumbent, World.Child), ct),
         "Act 2: the ranking");
     foreach (var match in matches)
     {
@@ -50,19 +50,19 @@ static async Task<int> Run(CancellationToken ct)
     Console.WriteLine("Act 3. VariantSelector with Thompson sampling, seed 11.");
     var thompson = new VariantSelector(
         plain, new VariantSelectionOptions { Exploration = VariantExploration.Thompson, Seed = 11 }, ranking);
-    var picks = await world.Simulate(thompson, ct);
+    var picks = await World.Simulate(thompson, ct);
     var first20 = picks.Take(20).Count(c => c);
     var last100 = picks.Skip(World.Rounds - 100).Count(c => c);
     Console.WriteLine($"  New version chosen in {first20} of the first 20 rounds and {last100} of the last 100.");
     if (first20 < 1)
     {
-        throw new SampleFailure(
+        throw new SampleFailureException(
             $"Act 3: the new version was chosen in {first20} of the first 20 rounds, not at least 1.");
     }
 
     if (last100 < 60)
     {
-        throw new SampleFailure(
+        throw new SampleFailureException(
             $"Act 3: the new version was chosen in {last100} of the last 100 rounds, not at least 60.");
     }
 
@@ -75,7 +75,7 @@ internal sealed class FixedTimeProvider : TimeProvider
     public override DateTimeOffset GetUtcNow() => World.Now;
 }
 
-internal sealed class World
+internal static class World
 {
     public const int Rounds = 300;
     private const double IncumbentRate = 0.7;
@@ -105,7 +105,7 @@ internal sealed class World
         Top = 10,
     };
 
-    public IReadOnlyList<ReasonletCandidate> Candidates(ReasonletMetrics incumbent, ReasonletMetrics child) =>
+    public static IReadOnlyList<ReasonletCandidate> Candidates(ReasonletMetrics incumbent, ReasonletMetrics child) =>
     [
         Candidate(IncumbentId, "rebase, original", Lineage, 0.8, incumbent, null),
         Candidate(ChildId, "rebase, new version", Lineage, 0.8, child, incumbent),
@@ -114,7 +114,7 @@ internal sealed class World
 
     // One recall per round, the metrics updated with a seeded outcome for whichever variant was chosen.
     // Returns, per round, whether the new version was chosen.
-    public async Task<bool[]> Simulate(IReasonletSelector selector, CancellationToken ct)
+    public static async Task<bool[]> Simulate(IReasonletSelector selector, CancellationToken ct)
     {
         var outcomes = new Random(11);
         var incumbent = Incumbent;
@@ -144,6 +144,10 @@ internal sealed class World
     private static ReasonletMetrics Next(ReasonletMetrics metrics, bool success) =>
         new(metrics.Runs + 1, metrics.Successes + (success ? 1 : 0), null, Now);
 
+    [SuppressMessage(
+        "Performance",
+        "EPS05:Use in-modifier for a readonly struct",
+        Justification = "Nullable<T> is not a readonly struct: EPS05 misreads it as one, and RCS1242 rejects passing it with in.")]
     private static ReasonletCandidate Candidate(
         ReasonletId id,
         string name,

@@ -130,7 +130,7 @@ public sealed class ScriptedChatClient : IChatClient
         }
 
         var calls = _toolCalls
-            .Select((c, i) => (AIContent)new FunctionCallContent($"call-{i + 1}", c.Name, new Dictionary<string, object?>(c.Arguments)))
+            .Select((c, i) => (AIContent)new FunctionCallContent($"call-{i + 1}", c.Name, new Dictionary<string, object?>(c.Arguments, StringComparer.Ordinal)))
             .ToList();
         return new ChatResponse(new ChatMessage(ChatRole.Assistant, calls));
     }

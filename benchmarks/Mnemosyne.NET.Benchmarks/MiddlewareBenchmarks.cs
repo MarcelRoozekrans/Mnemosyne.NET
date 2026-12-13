@@ -8,7 +8,7 @@ namespace Mnemosyne.NET.Benchmarks;
 
 /// <summary>The cost the chat middleware adds to a call, against calling the inner client directly.</summary>
 [MemoryDiagnoser]
-public class MiddlewareBenchmarks
+public class MiddlewareBenchmarks : IDisposable
 {
     private static readonly ChatResponse Response = new(new ChatMessage(ChatRole.Assistant, "done"));
 
@@ -100,6 +100,15 @@ public class MiddlewareBenchmarks
             Score = new ReasonletScore(0.9, 0.8, 0.7, 0.8),
             Evidence = new ReasonletEvidence { Runs = 10, JudgedRuns = 4, UsesParentPrior = false },
         }).ToArray();
+
+    /// <summary>Disposes the clients the setup built.</summary>
+    public void Dispose()
+    {
+        _wrappedWithRecall?.Dispose();
+        _wrapped?.Dispose();
+        _inner?.Dispose();
+        GC.SuppressFinalize(this);
+    }
 
     [Benchmark(Baseline = true)]
     public Task<ChatResponse> Direct() => _inner.GetResponseAsync(Messages);
