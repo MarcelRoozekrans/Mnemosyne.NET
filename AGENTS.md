@@ -99,6 +99,9 @@ ends in `.exe`.
 - A test project that uses Testcontainers must declare `<RequiresDocker>true</RequiresDocker>`, or
   the windows CI leg runs it and fails.
 - Packages must stay AOT and trim safe: `aot-publish` fails on any trim or AOT warning.
+- Every project builds with warnings as errors, `AnalysisLevel` latest-recommended and Meziantou.Analyzer,
+  Roslynator, ErrorProne.NET and ZeroAlloc.Analyzers. The root `.editorconfig` turns off only MA0004,
+  CA1707 and MA0048 in `tests/`, and MA0004, MA0047 and MA0048 in `samples/` and `benchmarks/`.
 - `Mnemosyne.NET.Sentinel` sets `ZeroAllocAuthorizationDisableBundledAnalyzer` and
   `ZeroAllocGeneratedAccessibility=Internal`, so AI.Sentinel's generators add no public type.
   Keep both switches.
