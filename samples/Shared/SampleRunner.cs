@@ -4,7 +4,7 @@ using ZeroAlloc.Results;
 namespace Mnemosyne.Samples;
 
 /// <summary>A call the sample depends on failed; the message says which.</summary>
-public sealed class SampleFailure(string message) : Exception(message);
+public sealed class SampleFailureException(string message) : Exception(message);
 
 /// <summary>
 /// Runs a sample as a check: it bounds the run with a time limit, turns every way the run can fail into a
@@ -14,7 +14,7 @@ public static class SampleRunner
 {
     /// <summary>
     /// Runs <paramref name="body"/> under a token that is cancelled after <paramref name="limit"/>, and returns its exit code.
-    /// A <see cref="SampleFailure"/>, a <see cref="TimeoutException"/>, the limit or any other exception writes a
+    /// A <see cref="SampleFailureException"/>, a <see cref="TimeoutException"/>, the limit or any other exception writes a
     /// <c>FAILED:</c> line to <paramref name="error"/> and returns 1, so a sample never ends in a crash.
     /// </summary>
     public static async Task<int> RunAsync(Func<CancellationToken, Task<int>> body, TimeSpan limit, TextWriter error)
@@ -24,7 +24,7 @@ public static class SampleRunner
         {
             return await body(cts.Token);
         }
-        catch (SampleFailure failure)
+        catch (SampleFailureException failure)
         {
             error.WriteLine($"FAILED: {failure.Message}");
             return 1;
@@ -93,25 +93,25 @@ public static class SampleRunner
         }
     }
 
-    /// <summary>Returns the value of a success, and throws a <see cref="SampleFailure"/> naming <paramref name="what"/> for a failure.</summary>
+    /// <summary>Returns the value of a success, and throws a <see cref="SampleFailureException"/> naming <paramref name="what"/> for a failure.</summary>
     public static T Require<T>(Result<T, MnemosyneError> result, string what) =>
-        result.IsSuccess ? result.Value : throw new SampleFailure($"{what} failed: {result.Error.Code}: {result.Error.Message}");
+        result.IsSuccess ? result.Value : throw new SampleFailureException($"{what} failed: {result.Error.Code}: {result.Error.Message}");
 
-    /// <summary>Throws a <see cref="SampleFailure"/> naming <paramref name="what"/> when the result is a failure.</summary>
+    /// <summary>Throws a <see cref="SampleFailureException"/> naming <paramref name="what"/> when the result is a failure.</summary>
     public static void RequireSuccess(UnitResult<MnemosyneError> result, string what)
     {
         if (result.IsFailure)
         {
-            throw new SampleFailure($"{what} failed: {result.Error.Code}: {result.Error.Message}");
+            throw new SampleFailureException($"{what} failed: {result.Error.Code}: {result.Error.Message}");
         }
     }
 
-    /// <summary>Throws a <see cref="SampleFailure"/> naming <paramref name="what"/> when the two values differ.</summary>
+    /// <summary>Throws a <see cref="SampleFailureException"/> naming <paramref name="what"/> when the two values differ.</summary>
     public static void RequireEqual<T>(T actual, T expected, string what)
     {
         if (!EqualityComparer<T>.Default.Equals(actual, expected))
         {
-            throw new SampleFailure($"{what} was {actual}, not {expected}.");
+            throw new SampleFailureException($"{what} was {actual}, not {expected}.");
         }
     }
 }

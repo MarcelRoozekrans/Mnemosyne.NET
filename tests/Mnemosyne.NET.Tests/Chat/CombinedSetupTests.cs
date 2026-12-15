@@ -11,7 +11,7 @@ namespace Mnemosyne.NET.Tests.Chat;
 /// The setup where the chat evaluator judges with the same unkeyed <see cref="IChatClient"/> that has
 /// <c>UseReasonlets</c>: the memory needs the evaluator, the evaluator needs the client, and the client needs the memory.
 /// </summary>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class CombinedSetupTests
 {
     private const string Verdict = """{"worked":true,"confidence":0.9}""";
@@ -112,7 +112,7 @@ public sealed class CombinedSetupTests
             }
 
             return Task.FromResult(Interlocked.Increment(ref turn) == 1
-                ? new ChatResponse(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c1", "orders.get", new Dictionary<string, object?> { ["id"] = 7 })]))
+                ? new ChatResponse(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c1", "orders.get", new Dictionary<string, object?>(StringComparer.Ordinal) { ["id"] = 7 })]))
                 : new ChatResponse(new ChatMessage(ChatRole.Assistant, "done")));
         });
 

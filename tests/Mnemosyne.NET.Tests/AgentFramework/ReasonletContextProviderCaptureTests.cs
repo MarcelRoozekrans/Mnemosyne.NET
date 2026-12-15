@@ -15,7 +15,7 @@ namespace Mnemosyne.NET.Tests.AgentFramework;
 
 /// <summary>What the provider does after a run: the hand-off of the run to the capture sink.</summary>
 /// <remarks>The class shares the recall telemetry's non-parallel collection, because it asserts the capture queue counter.</remarks>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class ReasonletContextProviderCaptureTests : IAsyncDisposable
 {
     private const string Queue = "mnemosyne.capture.queue";
@@ -84,7 +84,7 @@ public sealed class ReasonletContextProviderCaptureTests : IAsyncDisposable
         var first = CaptureTestData.Match();
         var second = CaptureTestData.Match();
         _memory.RecallHandler = (query, _) => Task.FromResult(Result<IReadOnlyList<ReasonletMatch>, MnemosyneError>.Success(
-            [query.Question == "first" ? first : second]));
+            [string.Equals(query.Question, "first", StringComparison.Ordinal) ? first : second]));
         var provider = Provider();
         var agent = Agent(FakeAgentChatClient.ToolLoop(), provider);
         var session = await agent.CreateSessionAsync(Ct);
@@ -121,7 +121,7 @@ public sealed class ReasonletContextProviderCaptureTests : IAsyncDisposable
         _memory.Returns(match);
         var call = new ChatResponse(new ChatMessage(
             ChatRole.Assistant,
-            [new FunctionCallContent("l1", ReasonletTools.FindProcedureName, new Dictionary<string, object?> { ["question"] = "refund" })]));
+            [new FunctionCallContent("l1", ReasonletTools.FindProcedureName, new Dictionary<string, object?>(StringComparer.Ordinal) { ["question"] = "refund" })]));
         var client = new FakeAgentChatClient(call, new ChatResponse(new ChatMessage(ChatRole.Assistant, "Done.")));
         var provider = Provider(new ReasonletAgentOptions { ExposeFindProcedure = true });
 
@@ -138,7 +138,7 @@ public sealed class ReasonletContextProviderCaptureTests : IAsyncDisposable
         var a = CaptureTestData.Match();
         var b = CaptureTestData.Match();
         _memory.RecallHandler = (query, _) => Task.FromResult(Result<IReadOnlyList<ReasonletMatch>, MnemosyneError>.Success(
-            [query.Question == "question a" ? a : b]));
+            [string.Equals(query.Question, "question a", StringComparison.Ordinal) ? a : b]));
         var client = new GatedChatClient(2);
         var provider = Provider(new ReasonletAgentOptions { ExposeFindProcedure = true });
         var agent = Agent(client, provider);
@@ -151,7 +151,7 @@ public sealed class ReasonletContextProviderCaptureTests : IAsyncDisposable
 
         Assert.True(client.BothWereInFlight);
         Assert.Equal(2, _sink.Runs.Count);
-        var captured = _sink.Runs.ToDictionary(run => run.Messages[0].Text);
+        var captured = _sink.Runs.ToDictionary(run => run.Messages[0].Text, StringComparer.Ordinal);
         Assert.Equal(a.Reasonlet.Id, captured["question a"].InjectedParent);
         Assert.Equal(b.Reasonlet.Id, captured["question b"].InjectedParent);
         Assert.Equal(a.Reasonlet.Id, Assert.Single(Assert.Single(captured["question a"].Lookups)).Reasonlet.Id);
@@ -472,7 +472,7 @@ public sealed class ReasonletContextProviderCaptureTests : IAsyncDisposable
             var question = list.Last(m => m.Role == ChatRole.User).Text;
             return new ChatResponse(new ChatMessage(
                 ChatRole.Assistant,
-                [new FunctionCallContent("l1", ReasonletTools.FindProcedureName, new Dictionary<string, object?> { ["question"] = question })]));
+                [new FunctionCallContent("l1", ReasonletTools.FindProcedureName, new Dictionary<string, object?>(StringComparer.Ordinal) { ["question"] = question })]));
         }
 
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(

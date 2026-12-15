@@ -30,7 +30,7 @@ public sealed class SampleRunnerTests
     {
         var error = new StringWriter();
 
-        var code = await SampleRunner.RunAsync(_ => throw new SampleFailure("the receipts differ"), Generous, error);
+        var code = await SampleRunner.RunAsync(_ => throw new SampleFailureException("the receipts differ"), Generous, error);
 
         Assert.Equal(1, code);
         Assert.Equal($"FAILED: the receipts differ{Environment.NewLine}", error.ToString());
@@ -181,8 +181,8 @@ public sealed class SampleRunnerTests
             },
         };
 
-        await Assert.ThrowsAsync<SampleFailure>(() =>
-            SampleRunner.EraseAfterAsync(memory, Scope, new StringWriter(), new StringWriter(), () => throw new SampleFailure("the receipts differ")));
+        await Assert.ThrowsAsync<SampleFailureException>(() =>
+            SampleRunner.EraseAfterAsync(memory, Scope, new StringWriter(), new StringWriter(), () => throw new SampleFailureException("the receipts differ")));
 
         Assert.Equal(1, erased);
     }
@@ -193,7 +193,7 @@ public sealed class SampleRunnerTests
         Assert.Equal(7, SampleRunner.Require(Result<int, MnemosyneError>.Success(7), "Recall"));
 
         var failure = Result<int, MnemosyneError>.Failure(new MnemosyneError(MnemosyneErrorCode.Unavailable, "the store is down"));
-        var thrown = Assert.Throws<SampleFailure>(() => SampleRunner.Require(failure, "Recall"));
+        var thrown = Assert.Throws<SampleFailureException>(() => SampleRunner.Require(failure, "Recall"));
         Assert.Equal("Recall failed: Unavailable: the store is down", thrown.Message);
     }
 
@@ -203,7 +203,7 @@ public sealed class SampleRunnerTests
         SampleRunner.RequireSuccess(UnitResult<MnemosyneError>.Success(), "Migrate");
 
         var failure = UnitResult<MnemosyneError>.Failure(new MnemosyneError(MnemosyneErrorCode.Unavailable, "the store is down"));
-        var thrown = Assert.Throws<SampleFailure>(() => SampleRunner.RequireSuccess(failure, "Migrate"));
+        var thrown = Assert.Throws<SampleFailureException>(() => SampleRunner.RequireSuccess(failure, "Migrate"));
         Assert.Equal("Migrate failed: Unavailable: the store is down", thrown.Message);
     }
 
@@ -212,7 +212,7 @@ public sealed class SampleRunnerTests
     {
         SampleRunner.RequireEqual(2, 2, "The runs");
 
-        var thrown = Assert.Throws<SampleFailure>(() => SampleRunner.RequireEqual(1, 2, "The runs"));
+        var thrown = Assert.Throws<SampleFailureException>(() => SampleRunner.RequireEqual(1, 2, "The runs"));
         Assert.Equal("The runs was 1, not 2.", thrown.Message);
     }
 }

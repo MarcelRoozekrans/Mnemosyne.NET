@@ -6,13 +6,15 @@ using ZeroAlloc.Results;
 namespace Mnemosyne.NET.Tests.Core;
 
 /// <summary>The capture guard step of remember: it runs after validation and before anything else touches the capture.</summary>
-public sealed class CaptureGuardTests
+public sealed class CaptureGuardTests : IDisposable
 {
     private const string QuestionText = "question text 9c1e";
 
     private readonly FakeStore _store = new();
     private readonly FakeSelector _selector = new();
     private readonly FakeEmbeddingGenerator _generator = new();
+
+    public void Dispose() => _generator.Dispose();
     private readonly FakeIntentExtractor _extractor = new();
     private readonly FakeEvaluator _evaluator = new();
 

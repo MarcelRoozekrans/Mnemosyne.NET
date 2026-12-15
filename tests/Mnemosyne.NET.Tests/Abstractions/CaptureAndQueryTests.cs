@@ -27,7 +27,7 @@ public class CaptureAndQueryTests
     [Fact]
     public void Capture_BlankProvenanceTagKey_ReportsNestedPath()
     {
-        var tags = new Dictionary<string, string> { [" "] = "v" };
+        var tags = new Dictionary<string, string>(StringComparer.Ordinal) { [" "] = "v" };
         AssertInvalid((TestData.Capture() with { Provenance = new ReasonletProvenance { Source = "s", Tags = tags } }).Validate(), "Provenance.Tags[\" \"]");
     }
 

@@ -10,8 +10,8 @@ public sealed class ScriptedChatClientTests
 
     private static ScriptedChatClient TwoCalls(string answer = "Refunded.") => new(
         [
-            new ScriptedToolCall("orders_get", new Dictionary<string, object?> { ["order_id"] = "A-1" }),
-            new ScriptedToolCall("payments_refund", new Dictionary<string, object?> { ["amount"] = 12.5 }),
+            new ScriptedToolCall("orders_get", new Dictionary<string, object?>(StringComparer.Ordinal) { ["order_id"] = "A-1" }),
+            new ScriptedToolCall("payments_refund", new Dictionary<string, object?>(StringComparer.Ordinal) { ["amount"] = 12.5 }),
         ],
         answer);
 
@@ -25,8 +25,8 @@ public sealed class ScriptedChatClientTests
         var message = Assert.Single(response.Messages);
         Assert.Equal(ChatRole.Assistant, message.Role);
         var calls = message.Contents.OfType<FunctionCallContent>().ToList();
-        Assert.Equal(["orders_get", "payments_refund"], calls.Select(c => c.Name));
-        Assert.Equal(["call-1", "call-2"], calls.Select(c => c.CallId));
+        Assert.Equal(["orders_get", "payments_refund"], calls.Select(c => c.Name), StringComparer.Ordinal);
+        Assert.Equal(["call-1", "call-2"], calls.Select(c => c.CallId), StringComparer.Ordinal);
         Assert.Equal("A-1", calls[0].Arguments!["order_id"]);
         Assert.Equal(12.5, calls[1].Arguments!["amount"]);
     }

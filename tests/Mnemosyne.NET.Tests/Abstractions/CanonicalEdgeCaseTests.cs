@@ -69,13 +69,13 @@ public class CanonicalEdgeCaseTests
 
         var hashFalse = withFalse.ComputeContentHash().Value;
 
-        Assert.NotEqual(hashFalse, withTrue.ComputeContentHash().Value);
-        Assert.NotEqual(hashFalse, withText.ComputeContentHash().Value);
+        Assert.NotEqual(hashFalse, withTrue.ComputeContentHash().Value, StringComparer.Ordinal);
+        Assert.NotEqual(hashFalse, withText.ComputeContentHash().Value, StringComparer.Ordinal);
     }
 
     private static Dictionary<string, JsonElement> Props(string json)
     {
         using var doc = JsonDocument.Parse(json);
-        return new Dictionary<string, JsonElement> { ["a.flag"] = doc.RootElement.Clone() };
+        return new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.flag"] = doc.RootElement.Clone() };
     }
 }

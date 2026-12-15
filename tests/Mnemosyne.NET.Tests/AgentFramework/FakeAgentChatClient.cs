@@ -54,7 +54,7 @@ internal sealed class FakeAgentChatClient : IChatClient
 
     /// <summary>A one-tool loop: a call of <see cref="HostToolName"/>, then the final answer.</summary>
     public static FakeAgentChatClient ToolLoop() => new(
-        new ChatResponse(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c1", HostToolName, new Dictionary<string, object?> { ["id"] = 7 })])),
+        new ChatResponse(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c1", HostToolName, new Dictionary<string, object?>(StringComparer.Ordinal) { ["id"] = 7 })])),
         new ChatResponse(new ChatMessage(ChatRole.Assistant, "Refunded.")));
 
     /// <summary>One plain answer.</summary>

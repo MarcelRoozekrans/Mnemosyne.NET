@@ -97,7 +97,7 @@ public class GraphValidationTests
     [InlineData("")]
     public void PropertyKeyGrammar_Enforced(string key)
     {
-        var props = new Dictionary<string, JsonElement> { [key] = Json("1") };
+        var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { [key] = Json("1") };
         AssertInvalid(Graph([Node("a", props)]).Validate(), $"Nodes[0].Properties[\"{key}\"]");
     }
 
@@ -105,19 +105,19 @@ public class GraphValidationTests
     [InlineData("daedalus.process")]
     [InlineData("a.b.c")]
     public void ValidDottedKeys_Pass(string key) =>
-        Assert.True(Graph([Node("a", new Dictionary<string, JsonElement> { [key] = Json("1") })]).Validate().IsSuccess);
+        Assert.True(Graph([Node("a", new Dictionary<string, JsonElement>(StringComparer.Ordinal) { [key] = Json("1") })]).Validate().IsSuccess);
 
     [Fact]
     public void UndefinedPropertyValue_Fails()
     {
-        var props = new Dictionary<string, JsonElement> { ["x.y"] = default };
+        var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["x.y"] = default };
         AssertInvalid(Graph([Node("a", props)]).Validate(), "Nodes[0].Properties[\"x.y\"]");
     }
 
     [Fact]
     public void GraphAndEdgeProperties_AreChecked()
     {
-        var bad = new Dictionary<string, JsonElement> { [".k"] = Json("1") };
+        var bad = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { [".k"] = Json("1") };
         AssertInvalid((Graph([Node("a")]) with { Properties = bad }).Validate(), "Properties[\".k\"]");
         AssertInvalid(
             Graph([Node("a")], [new ReasonletEdge { From = "a", To = "a", Properties = bad }]).Validate(),
@@ -127,25 +127,25 @@ public class GraphValidationTests
     [Fact]
     public void PropertyKeyPath_IsEscaped()
     {
-        var props = new Dictionary<string, JsonElement> { ["a\"b."] = Json("1") };
+        var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a\"b."] = Json("1") };
         AssertInvalid(Graph([Node("a", props)]).Validate(), "Nodes[0].Properties[\"a\\\"b.\"]");
     }
 
     [Fact]
     public void Depth32_Passes() =>
-        Assert.True(Graph([Node("a", new Dictionary<string, JsonElement> { ["a.k"] = Nested(32) })]).Validate().IsSuccess);
+        Assert.True(Graph([Node("a", new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.k"] = Nested(32) })]).Validate().IsSuccess);
 
     [Fact]
     public void Depth33_Fails() =>
-        AssertInvalid(Graph([Node("a", new Dictionary<string, JsonElement> { ["a.k"] = Nested(33) })]).Validate(), "Nodes[0].Properties[\"a.k\"]");
+        AssertInvalid(Graph([Node("a", new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.k"] = Nested(33) })]).Validate(), "Nodes[0].Properties[\"a.k\"]");
 
     [Fact]
     public void ObjectNesting_CountsLikeArrays()
     {
         var obj32 = Json(string.Concat(Enumerable.Repeat("{\"a\":", 31)) + "1" + new string('}', 31));
         var obj33 = Json(string.Concat(Enumerable.Repeat("{\"a\":", 32)) + "1" + new string('}', 32));
-        Assert.True(Graph([Node("a", new Dictionary<string, JsonElement> { ["a.k"] = obj32 })]).Validate().IsSuccess);
-        Assert.True(Graph([Node("a", new Dictionary<string, JsonElement> { ["a.k"] = obj33 })]).Validate().IsFailure);
+        Assert.True(Graph([Node("a", new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.k"] = obj32 })]).Validate().IsSuccess);
+        Assert.True(Graph([Node("a", new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.k"] = obj33 })]).Validate().IsFailure);
     }
 
     [Fact]
@@ -168,7 +168,7 @@ public class GraphValidationTests
 
     /// <summary>A dictionary {"a.k": "xxx"} is <c>{"a.k":"xxx"}</c> in canonical form, 10 bytes more than the string.</summary>
     private static Dictionary<string, JsonElement> OfSize(int bytes) =>
-        new() { ["a.k"] = Json("\"" + new string('x', bytes - 10) + "\"") };
+        new(StringComparer.Ordinal) { ["a.k"] = Json("\"" + new string('x', bytes - 10) + "\"") };
 
     /// <summary>
     /// Like <see cref="OfSize"/>, but filled with as many U+1F600 as fit, 4 raw UTF-8 bytes each in canonical form,
@@ -178,23 +178,23 @@ public class GraphValidationTests
     {
         var fill = bytes - 10;
         var text = string.Concat(Enumerable.Repeat("\U0001F600", fill / 4)) + new string('x', fill % 4);
-        return new() { ["a.k"] = Json("\"" + text + "\"") };
+        return new(StringComparer.Ordinal) { ["a.k"] = Json("\"" + text + "\"") };
     }
 
     [Fact]
     public void PropertiesSize_IsCanonicalUtf8()
     {
         Assert.Equal(0, CanonicalGraphWriter.PropertiesSize(null));
-        Assert.Equal(0, CanonicalGraphWriter.PropertiesSize(new Dictionary<string, JsonElement>()));
+        Assert.Equal(0, CanonicalGraphWriter.PropertiesSize(new Dictionary<string, JsonElement>(StringComparer.Ordinal)));
         Assert.Equal(11, CanonicalGraphWriter.PropertiesSize(OfSize(11)));
-        var props = new Dictionary<string, JsonElement> { ["a.k"] = Json("{ \"b\" : [ 1 , 2 ], \"a\" : \"\\u0041\" }") };
+        var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.k"] = Json("{ \"b\" : [ 1 , 2 ], \"a\" : \"\\u0041\" }") };
         Assert.Equal(Encoding.UTF8.GetByteCount("{\"a.k\":{\"a\":\"A\",\"b\":[1,2]}}"), CanonicalGraphWriter.PropertiesSize(props));
     }
 
     [Fact]
     public void PropertiesSize_CountsAstralCharacterAsFourBytes()
     {
-        var props = new Dictionary<string, JsonElement> { ["a.k"] = Json("\"\\uD83D\\uDE00\"") };
+        var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.k"] = Json("\"\\uD83D\\uDE00\"") };
         Assert.Equal(14, CanonicalGraphWriter.PropertiesSize(props));
     }
 
@@ -246,7 +246,7 @@ public class GraphValidationTests
         var doc = JsonDocument.Parse("1");
         var element = doc.RootElement;
         doc.Dispose();
-        var props = new Dictionary<string, JsonElement> { ["a.k"] = element };
+        var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.k"] = element };
         AssertInvalid(Graph([Node("a", props)]).Validate(), "Nodes[0].Properties[\"a.k\"]");
     }
 
@@ -261,7 +261,7 @@ public class GraphValidationTests
     [InlineData("[{\"k\":[\"ok\",\"\\uDFFF\"]}]")]
     public void InvalidUtf16InPropertyValue_FailsWithoutThrowing(string json)
     {
-        var props = new Dictionary<string, JsonElement> { ["a.k"] = Json(json) };
+        var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.k"] = Json(json) };
         AssertInvalid(Graph([Node("a", props)]).Validate(), "Nodes[0].Properties[\"a.k\"]");
     }
 
@@ -272,7 +272,7 @@ public class GraphValidationTests
     [InlineData("{\"\\uD83D\\uDE00\":[\"\\\"\"]}")]
     public void ValidUtf16InPropertyValue_Passes(string json)
     {
-        var props = new Dictionary<string, JsonElement> { ["a.k"] = Json(json) };
+        var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.k"] = Json(json) };
         Assert.True(Graph([Node("a", props)]).Validate().IsSuccess);
     }
 
@@ -294,7 +294,7 @@ public class GraphValidationTests
     private static void AssertInvalidUtf8(string hex)
     {
         using var doc = JsonDocument.Parse(Convert.FromHexString(hex));
-        var props = new Dictionary<string, JsonElement> { ["a.k"] = doc.RootElement.Clone() };
+        var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.k"] = doc.RootElement.Clone() };
         AssertInvalid(Graph([Node("a", props)]).Validate(), "Nodes[0].Properties[\"a.k\"]");
     }
 
@@ -357,7 +357,7 @@ public class GraphValidationTests
     [Fact]
     public void LoneSurrogateInPropertyKey_FailsWithoutThrowing()
     {
-        var props = new Dictionary<string, JsonElement> { ["a.\uD800"] = Json("1") };
+        var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.\uD800"] = Json("1") };
         AssertInvalid(Graph([Node("a", props)]).Validate(), "Nodes[0].Properties[\"a.\\uD800\"]");
     }
 
@@ -368,7 +368,7 @@ public class GraphValidationTests
     [InlineData("Tool", "\t")]
     public void BlankOptionalNodeField_Fails(string field, string blank)
     {
-        var node = field == "Name" ? Node("a") with { Name = blank } : Node("a") with { Tool = blank };
+        var node = string.Equals(field, "Name", StringComparison.Ordinal) ? Node("a") with { Name = blank } : Node("a") with { Tool = blank };
         var r = Graph([node]).Validate();
         AssertInvalid(r, $"Nodes[0].{field}");
         Assert.Contains("must not be blank", r.Error.Message);
@@ -389,7 +389,7 @@ public class GraphValidationTests
     [InlineData("""[{"k":true,"k":false}]""")]
     public void DuplicateMemberNameInPropertyValue_Fails(string json)
     {
-        var props = new Dictionary<string, JsonElement> { ["a.k"] = Json(json) };
+        var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.k"] = Json(json) };
         var r = Graph([Node("a", props)]).Validate();
         AssertInvalid(r, "Nodes[0].Properties[\"a.k\"]");
         Assert.Contains("duplicate member name", r.Error.Message);
@@ -398,7 +398,7 @@ public class GraphValidationTests
     [Fact]
     public void SameMemberNameInSiblingObjects_Passes()
     {
-        var props = new Dictionary<string, JsonElement> { ["a.k"] = Json("""{"x":{"a":1},"y":{"a":1},"a":[{"a":1},{"a":2}]}""") };
+        var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.k"] = Json("""{"x":{"a":1},"y":{"a":1},"a":[{"a":1},{"a":2}]}""") };
         Assert.True(Graph([Node("a", props)]).Validate().IsSuccess);
     }
 

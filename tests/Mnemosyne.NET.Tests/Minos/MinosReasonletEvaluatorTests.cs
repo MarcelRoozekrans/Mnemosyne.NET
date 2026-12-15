@@ -28,9 +28,9 @@ public sealed class MinosReasonletEvaluatorTests
                 Type = "step",
                 Name = "Look it up",
                 Tool = "search",
-                Properties = new Dictionary<string, JsonElement>
+                Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
                 {
-                    ["tool"] = JsonDocument.Parse("""{"name":"search","args":["a","b"]}""").RootElement.Clone(),
+                    ["tool"] = JsonElement.Parse("""{"name":"search","args":["a","b"]}"""),
                 },
             },
             new ReasonletNode { Id = "n2", Type = "step" },
@@ -106,7 +106,7 @@ public sealed class MinosReasonletEvaluatorTests
         var client = FakeDecisionClient.Answering(0.8);
         var request = Request();
 
-        await Evaluator(client).EvaluateAsync(request, CancellationToken.None);
+        _ = await Evaluator(client).EvaluateAsync(request, CancellationToken.None);
 
         var state = SentState(client);
         Assert.Equal(JsonValueKind.Object, state.ValueKind);
@@ -124,7 +124,7 @@ public sealed class MinosReasonletEvaluatorTests
         var client = FakeDecisionClient.Answering(0.8);
         var request = Request();
 
-        await Evaluator(client).EvaluateAsync(request, CancellationToken.None);
+        _ = await Evaluator(client).EvaluateAsync(request, CancellationToken.None);
 
         var procedure = SentState(client).GetProperty("procedure");
         Assert.Equal(JsonValueKind.Object, procedure.ValueKind);
@@ -137,7 +137,7 @@ public sealed class MinosReasonletEvaluatorTests
     {
         var client = FakeDecisionClient.Answering(0.8);
 
-        await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
+        _ = await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
 
         var raw = SentState(client).GetRawText();
         Assert.DoesNotContain(NameSentinel, raw, StringComparison.Ordinal);
@@ -152,7 +152,7 @@ public sealed class MinosReasonletEvaluatorTests
     {
         var client = FakeDecisionClient.Answering(0.8);
 
-        await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
+        _ = await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
 
         var sent = Assert.Single(client.Requests);
         Assert.Same(MinosJudgeQuestions.Definition, sent.Definition);
@@ -300,7 +300,7 @@ public sealed class MinosReasonletEvaluatorTests
         using var cts = new CancellationTokenSource();
         var client = FakeDecisionClient.Answering(0.8);
 
-        await Evaluator(client).EvaluateAsync(Request(), cts.Token);
+        _ = await Evaluator(client).EvaluateAsync(Request(), cts.Token);
 
         Assert.Equal(cts.Token, client.LastToken);
     }

@@ -29,9 +29,9 @@ public sealed class ChatReasonletEvaluatorTests
                 Type = "step",
                 Name = "Look it up",
                 Tool = "search",
-                Properties = new Dictionary<string, JsonElement>
+                Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
                 {
-                    ["tool"] = JsonDocument.Parse("""{"name":"search","args":["a","b"]}""").RootElement.Clone(),
+                    ["tool"] = JsonElement.Parse("""{"name":"search","args":["a","b"]}"""),
                 },
             },
             new ReasonletNode { Id = "n2", Type = "step" },
@@ -138,7 +138,7 @@ public sealed class ChatReasonletEvaluatorTests
     {
         var client = FakeChatClient.Replying("""{"worked":true,"confidence":0.8}""");
 
-        await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
+        _ = await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
 
         var messages = Assert.Single(client.Requests);
         Assert.Equal(2, messages.Count);
@@ -152,7 +152,7 @@ public sealed class ChatReasonletEvaluatorTests
         var client = FakeChatClient.Replying("""{"worked":true,"confidence":0.8}""");
         var request = Request();
 
-        await Evaluator(client).EvaluateAsync(request, CancellationToken.None);
+        _ = await Evaluator(client).EvaluateAsync(request, CancellationToken.None);
 
         var user = Assert.Single(client.Requests)[1];
         var content = Assert.IsType<TextContent>(Assert.Single(user.Contents));
@@ -175,7 +175,7 @@ public sealed class ChatReasonletEvaluatorTests
     {
         var client = FakeChatClient.Replying("""{"worked":true,"confidence":0.8}""");
 
-        await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
+        _ = await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
 
         foreach (var message in Assert.Single(client.Requests))
         {
@@ -193,7 +193,7 @@ public sealed class ChatReasonletEvaluatorTests
         var client = FakeChatClient.Replying("""{"worked":true,"confidence":0.8}""");
         var options = new ChatEvaluatorOptions { Criteria = $"The answer must cite a source. {CriteriaSentinel}" };
 
-        await Evaluator(client, options).EvaluateAsync(Request(), CancellationToken.None);
+        _ = await Evaluator(client, options).EvaluateAsync(Request(), CancellationToken.None);
 
         var messages = Assert.Single(client.Requests);
         Assert.Contains(options.Criteria, messages[0].Text, StringComparison.Ordinal);
@@ -205,7 +205,7 @@ public sealed class ChatReasonletEvaluatorTests
     {
         var client = FakeChatClient.Replying("""{"worked":true,"confidence":0.8}""");
 
-        await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
+        _ = await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
 
         foreach (var message in Assert.Single(client.Requests))
         {
@@ -219,7 +219,7 @@ public sealed class ChatReasonletEvaluatorTests
     {
         var client = FakeChatClient.Replying("""{"worked":true,"confidence":0.8}""");
 
-        await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
+        _ = await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
 
         var system = Assert.Single(client.Requests)[0].Text;
         Assert.Contains(Question, system, StringComparison.Ordinal);
@@ -233,7 +233,7 @@ public sealed class ChatReasonletEvaluatorTests
     {
         var client = FakeChatClient.Replying("""{"worked":true,"confidence":0.8}""");
 
-        await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
+        _ = await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
 
         var options = Assert.Single(client.Options);
         Assert.NotNull(options);
@@ -252,7 +252,7 @@ public sealed class ChatReasonletEvaluatorTests
         var inner = FakeChatClient.Replying("""{"worked":true,"confidence":0.8}""");
         using var client = new WithMiddleware(inner);
 
-        await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
+        _ = await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
 
         var options = Assert.Single(inner.Options)!;
         Assert.Equal(true, Assert.Single(options.AdditionalProperties!).Value);
@@ -265,8 +265,8 @@ public sealed class ChatReasonletEvaluatorTests
         var client = FakeChatClient.Replying("""{"worked":true,"confidence":0.8}""");
         var evaluator = Evaluator(client);
 
-        await evaluator.EvaluateAsync(Request(), CancellationToken.None);
-        await evaluator.EvaluateAsync(Request(), CancellationToken.None);
+        _ = await evaluator.EvaluateAsync(Request(), CancellationToken.None);
+        _ = await evaluator.EvaluateAsync(Request(), CancellationToken.None);
 
         Assert.NotSame(client.Options[0], client.Options[1]);
     }
@@ -276,7 +276,7 @@ public sealed class ChatReasonletEvaluatorTests
     {
         var client = FakeChatClient.Replying("""{"worked":true,"confidence":0.8}""");
 
-        await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
+        _ = await Evaluator(client).EvaluateAsync(Request(), CancellationToken.None);
 
         var schema = ((ChatResponseFormatJson)Assert.Single(client.Options)!.ResponseFormat!).Schema!.Value;
         Assert.Equal("object", schema.GetProperty("type").GetString());
@@ -394,7 +394,7 @@ public sealed class ChatReasonletEvaluatorTests
         using var cts = new CancellationTokenSource();
         var client = FakeChatClient.Replying("""{"worked":true,"confidence":0.8}""");
 
-        await Evaluator(client).EvaluateAsync(Request(), cts.Token);
+        _ = await Evaluator(client).EvaluateAsync(Request(), cts.Token);
 
         Assert.Equal(cts.Token, client.LastToken);
     }

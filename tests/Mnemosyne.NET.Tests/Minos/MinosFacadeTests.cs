@@ -13,7 +13,7 @@ namespace Mnemosyne.NET.Tests.Minos;
 
 /// <summary>The facade with the Minos evaluator registered, from the container down to the receipt.</summary>
 /// <remarks>The class shares the recall telemetry's non-parallel collection, so its capture hears only its own trace.</remarks>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class MinosFacadeTests
 {
     private readonly FakeStore _store = new();
@@ -72,7 +72,7 @@ public sealed class MinosFacadeTests
         Assert.False(receipt.Value.Success);
         Assert.Null(_store.Executed!.Value.Evaluation);
         Assert.DoesNotContain(Sentinel, receipt.Value.ToString(), StringComparison.Ordinal);
-        var evaluate = Assert.Single(capture.Activities, a => a.OperationName == "mnemosyne.evaluate");
+        var evaluate = Assert.Single(capture.Activities, a => string.Equals(a.OperationName, "mnemosyne.evaluate", StringComparison.Ordinal));
         Assert.Equal(ActivityStatusCode.Error, evaluate.Status);
         Assert.Equal("Unavailable", evaluate.GetTagItem("error.type"));
         AssertNoSentinel(capture);
@@ -131,9 +131,9 @@ public sealed class MinosFacadeTests
         using var provider = Provider(FakeDecisionClient.Answering(0.9));
         using var capture = new TelemetryCapture();
 
-        await provider.GetRequiredService<IReasonletMemory>().RecordExecutionAsync(Run(), Ct);
+        _ = await provider.GetRequiredService<IReasonletMemory>().RecordExecutionAsync(Run(), Ct);
 
-        var activity = Assert.Single(capture.Activities, a => a.OperationName == "mnemosyne.evaluate");
+        var activity = Assert.Single(capture.Activities, a => string.Equals(a.OperationName, "mnemosyne.evaluate", StringComparison.Ordinal));
         Assert.Equal("minos", activity.GetTagItem("mnemosyne.evaluator"));
     }
 }

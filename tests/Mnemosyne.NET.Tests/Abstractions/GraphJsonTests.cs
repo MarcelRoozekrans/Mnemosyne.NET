@@ -36,7 +36,7 @@ public class GraphJsonTests
                 Type = "tool",
                 Name = "Search",
                 Tool = "search",
-                Properties = new Dictionary<string, JsonElement> { ["node.retries"] = Json("3") },
+                Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["node.retries"] = Json("3") },
             },
             new ReasonletNode { Id = "n2", Type = "answer" },
         ],
@@ -47,11 +47,11 @@ public class GraphJsonTests
                 From = "n1",
                 To = "n2",
                 Condition = "found",
-                Properties = new Dictionary<string, JsonElement> { ["edge.weight"] = Json("""{"x":[1,2.5,null,true]}""") },
+                Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["edge.weight"] = Json("""{"x":[1,2.5,null,true]}""") },
             },
         ],
         SchemaVersion = ReasonletGraph.CurrentSchemaVersion,
-        Properties = new Dictionary<string, JsonElement> { ["graph.owner"] = Json("\"team\"") },
+        Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["graph.owner"] = Json("\"team\"") },
     };
 
     public static TheoryData<string> RoundTripGraphs => ["plain", "properties"];
@@ -60,7 +60,7 @@ public class GraphJsonTests
     [MemberData(nameof(RoundTripGraphs))]
     public void RoundTrip_SucceedsAndValidates(string which)
     {
-        var graph = which == "plain" ? TestData.Graph() : GraphWithPropertiesOnAllLevels();
+        var graph = string.Equals(which, "plain", StringComparison.Ordinal) ? TestData.Graph() : GraphWithPropertiesOnAllLevels();
         var json = ReasonletGraphJson.Serialize(graph);
 
         var r = ReasonletGraphJson.Deserialize(json);
@@ -98,13 +98,13 @@ public class GraphJsonTests
                     Type = "tool",
                     Name = "Zoek <é> & \"x\"",
                     Tool = "search",
-                    Properties = new Dictionary<string, JsonElement>(),
+                    Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal),
                 },
                 new ReasonletNode { Id = "b", Type = "answer" },
             ],
             Edges = [new ReasonletEdge { From = "a", To = "b", Condition = "found" }],
             SchemaVersion = 1,
-            Properties = new Dictionary<string, JsonElement> { ["meta.owner"] = Json("\"x\"") },
+            Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["meta.owner"] = Json("\"x\"") },
         };
 
         var json = ReasonletGraphJson.Serialize(graph);
@@ -219,7 +219,7 @@ public class GraphJsonTests
     {
         var levels = ReasonletGraphLimits.MaxPropertyDepth;
         var value = Json(new string('[', levels - 1) + "1" + new string(']', levels - 1));
-        var props = new Dictionary<string, JsonElement> { ["deep.value"] = value };
+        var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["deep.value"] = value };
         var graph = new ReasonletGraph
         {
             Nodes = [new ReasonletNode { Id = "a", Type = "step", Properties = props }],
@@ -278,7 +278,7 @@ public class GraphJsonTests
             Nodes = [new ReasonletNode { Id = "a", Type = "step" }],
             Edges = [],
             SchemaVersion = 1,
-            Properties = new Dictionary<string, JsonElement> { ["a.b"] = default },
+            Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.b"] = default },
         };
 
         Assert.Throws<InvalidOperationException>(() => ReasonletGraphJson.Serialize(graph));
@@ -293,7 +293,7 @@ public class GraphJsonTests
             Nodes = [new ReasonletNode { Id = "a", Type = "step" }],
             Edges = [],
             SchemaVersion = 1,
-            Properties = new Dictionary<string, JsonElement> { ["a.b"] = Json(new string('[', levels) + new string(']', levels)) },
+            Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.b"] = Json(new string('[', levels) + new string(']', levels)) },
         };
 
         Assert.True(graph.Validate().IsFailure);

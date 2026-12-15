@@ -13,14 +13,16 @@ namespace Mnemosyne.NET.Tests.Core;
 /// class runs in the recall telemetry's non-parallel collection, so that the tests without a listener really run with
 /// none attached.
 /// </remarks>
-[Collection(nameof(RecallTelemetryCollection))]
-public sealed class GuardTelemetryTests
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
+public sealed class GuardTelemetryTests : IDisposable
 {
     private const string Guard = "mnemosyne.guard";
 
     private readonly FakeStore _store = new();
     private readonly FakeSelector _selector = new();
     private readonly FakeEmbeddingGenerator _generator = new();
+
+    public void Dispose() => _generator.Dispose();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -153,23 +155,8 @@ public sealed class GuardTelemetryTests
         texts.Add(bug.Message);
 
         Assert.Equal(4, telemetry.Activities.Count);
-        foreach (var activity in telemetry.Activities)
-        {
-            texts.AddRange(activity.TagObjects.Select(tag => $"{tag.Key}={tag.Value}"));
-            texts.Add(activity.StatusDescription ?? string.Empty);
-            foreach (var recorded in activity.Events)
-            {
-                texts.Add(recorded.Name);
-                texts.AddRange(recorded.Tags.Select(tag => $"{tag.Key}={tag.Value}"));
-            }
-        }
-
         Assert.NotEmpty(telemetry.Measurements);
-        foreach (var measurement in telemetry.Measurements)
-        {
-            texts.Add(measurement.Instrument);
-            texts.AddRange(measurement.Tags.Select(tag => $"{tag.Key}={tag.Value}"));
-        }
+        texts.AddRange(SignalTexts(telemetry));
 
         foreach (var error in errors)
         {
@@ -178,6 +165,38 @@ public sealed class GuardTelemetryTests
         }
 
         Assert.All(texts, text => Assert.DoesNotContain(Canary, text, StringComparison.Ordinal));
+    }
+
+    /// <summary>Returns each activity's tags, status and events, and each measurement's instrument and tags, as text.</summary>
+    private static List<string> SignalTexts(TelemetryCapture telemetry)
+    {
+        var texts = new List<string>();
+        foreach (var activity in telemetry.Activities)
+        {
+            AddTags(texts, activity.TagObjects);
+            texts.Add(activity.StatusDescription ?? string.Empty);
+            foreach (var recorded in activity.Events)
+            {
+                texts.Add(recorded.Name);
+                AddTags(texts, recorded.Tags);
+            }
+        }
+
+        foreach (var measurement in telemetry.Measurements)
+        {
+            texts.Add(measurement.Instrument);
+            AddTags(texts, measurement.Tags);
+        }
+
+        return texts;
+    }
+
+    private static void AddTags(List<string> texts, IEnumerable<KeyValuePair<string, object?>> tags)
+    {
+        foreach (var tag in tags)
+        {
+            texts.Add($"{tag.Key}={tag.Value}");
+        }
     }
 
     [Fact]
@@ -206,7 +225,7 @@ public sealed class GuardTelemetryTests
 
         var activity = Single(before);
         Assert.Equal(ActivityStatusCode.Error, activity.Status);
-        Assert.DoesNotContain(AllTags(activity), tag => tag.Key == "mnemosyne.guard");
+        Assert.DoesNotContain(AllTags(activity), tag => string.Equals(tag.Key, "mnemosyne.guard", StringComparison.Ordinal));
         AssertMeasurements(before, "exception", "exception", guard: null);
 
         using var cts = new CancellationTokenSource();
@@ -219,7 +238,7 @@ public sealed class GuardTelemetryTests
 
         var waited = Single(during);
         Assert.Equal(ActivityStatusCode.Error, waited.Status);
-        Assert.DoesNotContain(AllTags(waited), tag => tag.Key == "mnemosyne.guard");
+        Assert.DoesNotContain(AllTags(waited), tag => string.Equals(tag.Key, "mnemosyne.guard", StringComparison.Ordinal));
         AssertMeasurements(during, "exception", "exception", guard: null);
     }
 
@@ -230,7 +249,7 @@ public sealed class GuardTelemetryTests
 
         Assert.True((await Memory(guard: null).RememberAsync(TestData.Capture(), Ct)).IsSuccess);
 
-        Assert.DoesNotContain(capture.Activities, activity => activity.OperationName == Guard);
+        Assert.DoesNotContain(capture.Activities, activity => string.Equals(activity.OperationName, Guard, StringComparison.Ordinal));
         Assert.Empty(capture.Of("mnemosyne.guard.inspections"));
         Assert.Empty(capture.Of("mnemosyne.guard.duration"));
     }

@@ -60,7 +60,7 @@ static async Task<int> Walkthrough(IServiceProvider provider, IReasonletMemory m
     using var watcher = new CaptureRunWatcher();
 
     var scripted = new ScriptedChatClient(
-        [new ScriptedToolCall("orders_get", new Dictionary<string, object?>()), new ScriptedToolCall("payments_refund", new Dictionary<string, object?>())],
+        [new ScriptedToolCall("orders_get", new Dictionary<string, object?>(StringComparer.Ordinal)), new ScriptedToolCall("payments_refund", new Dictionary<string, object?>(StringComparer.Ordinal))],
         RefundAnswer);
     var agent = BuildAgent(scripted, provider, scope);
 
@@ -118,7 +118,7 @@ static async Task<string> NextOutcomeAsync(CaptureRunWatcher watcher, string run
     }
     catch (TimeoutException ex)
     {
-        throw new SampleFailure($"{run}: {ex.Message}");
+        throw new SampleFailureException($"{run}: {ex.Message}");
     }
 }
 

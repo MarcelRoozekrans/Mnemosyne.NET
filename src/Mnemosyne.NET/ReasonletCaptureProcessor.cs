@@ -175,10 +175,16 @@ internal sealed class ReasonletCaptureProcessor(IReasonletMemory memory)
         var kept = new List<ChatMessage>(messages.Count);
         foreach (var message in messages)
         {
-            var contents = message.Contents
-                .Where(content => content is not FunctionCallContent { Name: ReasonletTools.FindProcedureName }
+            var contents = new List<AIContent>(message.Contents.Count);
+            foreach (var content in message.Contents)
+            {
+                if (content is not FunctionCallContent { Name: ReasonletTools.FindProcedureName }
                     && !(content is FunctionResultContent result && lookups.Contains(result.CallId)))
-                .ToList();
+                {
+                    contents.Add(content);
+                }
+            }
+
             if (contents.Count == message.Contents.Count)
             {
                 kept.Add(message);

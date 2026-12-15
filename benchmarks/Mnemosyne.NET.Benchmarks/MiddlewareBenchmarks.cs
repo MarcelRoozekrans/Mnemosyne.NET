@@ -8,7 +8,7 @@ namespace Mnemosyne.NET.Benchmarks;
 
 /// <summary>The cost the chat middleware adds to a call, against calling the inner client directly.</summary>
 [MemoryDiagnoser]
-public class MiddlewareBenchmarks
+public class MiddlewareBenchmarks : IDisposable
 {
     private static readonly ChatResponse Response = new(new ChatMessage(ChatRole.Assistant, "done"));
 
@@ -66,6 +66,7 @@ public class MiddlewareBenchmarks
     private NoOpChatClient _inner = null!;
     private IChatClient _wrapped = null!;
     private IChatClient _wrappedWithRecall = null!;
+    private readonly List<ServiceProvider> _providers = [];
 
     [GlobalSetup]
     public void Setup()
@@ -88,6 +89,7 @@ public class MiddlewareBenchmarks
     private IChatClient Build(IReasonletMemory memory, ReasonletChatOptions options)
     {
         var services = new ServiceCollection().AddSingleton(memory).BuildServiceProvider();
+        _providers.Add(services);
         return new ChatClientBuilder(_inner).UseReasonlets(options).Build(services);
     }
 
@@ -100,6 +102,21 @@ public class MiddlewareBenchmarks
             Score = new ReasonletScore(0.9, 0.8, 0.7, 0.8),
             Evidence = new ReasonletEvidence { Runs = 10, JudgedRuns = 4, UsesParentPrior = false },
         }).ToArray();
+
+    /// <summary>
+    /// Disposes what the setup built: the two wrapped clients, which dispose the inner client they
+    /// delegate to, and the service providers.
+    /// </summary>
+    [GlobalCleanup]
+    public void Dispose()
+    {
+        _wrappedWithRecall?.Dispose();
+        _wrapped?.Dispose();
+        foreach (var provider in _providers)
+            provider.Dispose();
+        _providers.Clear();
+        GC.SuppressFinalize(this);
+    }
 
     [Benchmark(Baseline = true)]
     public Task<ChatResponse> Direct() => _inner.GetResponseAsync(Messages);

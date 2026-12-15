@@ -154,7 +154,7 @@ public sealed class SentinelCaptureGuardTests
         var messages = pipeline.LastContext!.Messages;
         Assert.Equal(3, messages.Count);
         Assert.All(messages, m => Assert.Equal(ChatRole.User, m.Role));
-        Assert.Equal(["the question", "the intent", "the name"], messages.Select(m => m.Text));
+        Assert.Equal(["the question", "the intent", "the name"], messages.Select(m => m.Text), StringComparer.Ordinal);
         Assert.DoesNotContain(messages, m => m.Text.Contains(Canary, StringComparison.Ordinal));
     }
 
@@ -165,7 +165,7 @@ public sealed class SentinelCaptureGuardTests
 
         await Inspect(pipeline, Capture() with { Intent = null, Name = "  " });
 
-        Assert.Equal(["the question"], pipeline.LastContext!.Messages.Select(m => m.Text));
+        Assert.Equal(["the question"], pipeline.LastContext!.Messages.Select(m => m.Text), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public sealed class SentinelCaptureGuardTests
         var capture = Capture();
         capture = capture with
         {
-            Provenance = capture.Provenance with { Tags = new Dictionary<string, string> { ["k"] = Canary } },
+            Provenance = capture.Provenance with { Tags = new Dictionary<string, string>(StringComparer.Ordinal) { ["k"] = Canary } },
         };
 
         await Inspect(pipeline, capture);

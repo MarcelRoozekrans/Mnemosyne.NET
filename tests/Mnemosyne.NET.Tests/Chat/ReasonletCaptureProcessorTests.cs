@@ -8,7 +8,7 @@ using Result = ZeroAlloc.Results.Result<Mnemosyne.NET.Abstractions.ReasonletRece
 namespace Mnemosyne.NET.Tests.Chat;
 
 /// <summary>Turning one finished chat call into a capture.</summary>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class ReasonletCaptureProcessorTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

@@ -434,6 +434,44 @@ public sealed class MigrationTests(PgVectorFixture fixture) : IClassFixture<PgVe
         // A database at the 1.7 schema: 0001 alone, the dimension and HNSW index the 1.7 MigrateAsync applied, and runs
         // written in the 1.7 shape, with feedback that has no verdict. It also carries a schema_version row below 2,
         // which 0002 must overwrite rather than fail on.
+        var reasonlet = Guid.CreateVersion7();
+        var runs = new[] { Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7() };
+        var dataSource = await Phase17DatabaseAsync(reasonlet, runs);
+
+        var metricsBefore = await RowsAsync(dataSource, "SELECT concat_ws('|', runs, successes, last_success_at, last_executed_at) FROM mnemosyne.reasonlet_metrics");
+        var store = new ReasonletPostgreSqlStore(dataSource, new MnemosynePostgreSqlOptions { Dimensions = 3 });
+
+        AssertNotMigrated((await store.GetAsync(new ReasonletScope("old"), new ReasonletId(reasonlet), Ct)).Error);
+        AssertNotMigrated((await store.AppendFeedbackAsync(new ReasonletScope("old"), new ExecutionId(runs[1]), new ReasonletFeedback(0.5, 0.5, 0.5, true), Ct)).Error);
+
+        Assert.True((await store.MigrateAsync(Ct)).IsSuccess);
+
+        Assert.Equal(
+            [
+                $"{runs[0]}|t|t|-|-|-|-",
+                $"{runs[1]}|f|f|-|-|-|-",
+                $"{runs[2]}|t|t|-|-|-|-",
+            ],
+            await RowsAsync(
+                dataSource,
+                "SELECT concat_ws('|', id, agent_success, success, coalesce(evaluated_success::text, '-'), coalesce(evaluation_score::text, '-'), "
+                + "coalesce(evaluator, '-'), coalesce(feedback_worked::text, '-')) FROM mnemosyne.reasonlet_executions ORDER BY executed_at"));
+        Assert.Equal(metricsBefore, await RowsAsync(dataSource, "SELECT concat_ws('|', runs, successes, last_success_at, last_executed_at) FROM mnemosyne.reasonlet_metrics"));
+        Assert.Equal("0.1|0.2|0.3", (await RowsAsync(dataSource, "SELECT concat_ws('|', utility, correctness, reusability) FROM mnemosyne.reasonlet_feedback"))[0]);
+        Assert.Equal("1,2,3,4,5", string.Join(",", await RowsAsync(dataSource, "SELECT version::text FROM __zaorm_migrations ORDER BY version")));
+        Assert.Equal("5", (await RowsAsync(dataSource, "SELECT value FROM mnemosyne.settings WHERE key = 'schema_version'"))[0]);
+        Assert.Equal("0|0", (await RowsAsync(dataSource, "SELECT concat_ws('|', judged_runs, judged_successes) FROM mnemosyne.reasonlet_metrics"))[0]);
+
+        // The upgraded store works: a verdict on the old failed run raises the counter and makes the run judged.
+        Assert.True((await store.AppendFeedbackAsync(new ReasonletScope("old"), new ExecutionId(runs[1]), new ReasonletFeedback(0.5, 0.5, 0.5, true), Ct)).IsSuccess);
+        Assert.Equal(
+            "7|6|1|1",
+            (await RowsAsync(dataSource, "SELECT concat_ws('|', runs, successes, judged_runs, judged_successes) FROM mnemosyne.reasonlet_metrics"))[0]);
+    }
+
+    /// <summary>Creates a database at the 1.7 schema holding the Reasonlet, its three runs, feedback on the second and its counters.</summary>
+    private async Task<NpgsqlDataSource> Phase17DatabaseAsync(Guid reasonlet, Guid[] runs)
+    {
         var dataSource = await fixture.CreateEmptyDatabaseAsync();
         await using (var connection = (await dataSource.OpenConnectionAsync(Ct)).AsAsync())
         {
@@ -441,8 +479,6 @@ public sealed class MigrationTests(PgVectorFixture fixture) : IClassFixture<PgVe
             await new MigrationRunner(connection, new MigrationsUpTo(source, 1), new PostgresMigrationDialect()).RunAsync(Ct);
         }
 
-        var reasonlet = Guid.CreateVersion7();
-        var runs = new[] { Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7() };
         await Entries.ExecuteAsync(
             dataSource,
             """
@@ -476,35 +512,8 @@ public sealed class MigrationTests(PgVectorFixture fixture) : IClassFixture<PgVe
             "INSERT INTO mnemosyne.reasonlet_metrics (reasonlet_id, scope, runs, successes, last_success_at, last_executed_at) "
             + "VALUES ($1, 'old', 7, 5, now() - interval '1 day', now() - interval '1 day')",
             reasonlet);
-        var metricsBefore = await RowsAsync(dataSource, "SELECT concat_ws('|', runs, successes, last_success_at, last_executed_at) FROM mnemosyne.reasonlet_metrics");
-        var store = new ReasonletPostgreSqlStore(dataSource, new MnemosynePostgreSqlOptions { Dimensions = 3 });
 
-        AssertNotMigrated((await store.GetAsync(new ReasonletScope("old"), new ReasonletId(reasonlet), Ct)).Error);
-        AssertNotMigrated((await store.AppendFeedbackAsync(new ReasonletScope("old"), new ExecutionId(runs[1]), new ReasonletFeedback(0.5, 0.5, 0.5, true), Ct)).Error);
-
-        Assert.True((await store.MigrateAsync(Ct)).IsSuccess);
-
-        Assert.Equal(
-            [
-                $"{runs[0]}|t|t|-|-|-|-",
-                $"{runs[1]}|f|f|-|-|-|-",
-                $"{runs[2]}|t|t|-|-|-|-",
-            ],
-            await RowsAsync(
-                dataSource,
-                "SELECT concat_ws('|', id, agent_success, success, coalesce(evaluated_success::text, '-'), coalesce(evaluation_score::text, '-'), "
-                + "coalesce(evaluator, '-'), coalesce(feedback_worked::text, '-')) FROM mnemosyne.reasonlet_executions ORDER BY executed_at"));
-        Assert.Equal(metricsBefore, await RowsAsync(dataSource, "SELECT concat_ws('|', runs, successes, last_success_at, last_executed_at) FROM mnemosyne.reasonlet_metrics"));
-        Assert.Equal("0.1|0.2|0.3", (await RowsAsync(dataSource, "SELECT concat_ws('|', utility, correctness, reusability) FROM mnemosyne.reasonlet_feedback"))[0]);
-        Assert.Equal("1,2,3,4,5", string.Join(",", await RowsAsync(dataSource, "SELECT version::text FROM __zaorm_migrations ORDER BY version")));
-        Assert.Equal("5", (await RowsAsync(dataSource, "SELECT value FROM mnemosyne.settings WHERE key = 'schema_version'"))[0]);
-        Assert.Equal("0|0", (await RowsAsync(dataSource, "SELECT concat_ws('|', judged_runs, judged_successes) FROM mnemosyne.reasonlet_metrics"))[0]);
-
-        // The upgraded store works: a verdict on the old failed run raises the counter and makes the run judged.
-        Assert.True((await store.AppendFeedbackAsync(new ReasonletScope("old"), new ExecutionId(runs[1]), new ReasonletFeedback(0.5, 0.5, 0.5, true), Ct)).IsSuccess);
-        Assert.Equal(
-            "7|6|1|1",
-            (await RowsAsync(dataSource, "SELECT concat_ws('|', runs, successes, judged_runs, judged_successes) FROM mnemosyne.reasonlet_metrics"))[0]);
+        return dataSource;
     }
 
     [Fact]
@@ -513,6 +522,46 @@ public sealed class MigrationTests(PgVectorFixture fixture) : IClassFixture<PgVe
         // A database at the 2.3 schema, 0001 and 0002, with runs of every kind: judged by an evaluator, judged by a
         // human, and agent-only. The counters also hold pruned runs, whose verdicts are gone, so the backfill counts
         // them as agent-only. Every run of the last Reasonlet was pruned.
+        var mixed = Guid.CreateVersion7();
+        var unjudged = Guid.CreateVersion7();
+        var pruned = Guid.CreateVersion7();
+        var agentOnlyFailure = Guid.CreateVersion7();
+        var dataSource = await Phase2DatabaseAsync(mixed, unjudged, pruned, agentOnlyFailure);
+        var store = new ReasonletPostgreSqlStore(dataSource, new MnemosynePostgreSqlOptions { Dimensions = 3 });
+        AssertNotMigrated((await store.GetAsync(new ReasonletScope("old"), new ReasonletId(mixed), Ct)).Error);
+
+        Assert.True((await store.MigrateAsync(Ct)).IsSuccess);
+
+        Assert.Equal("10|6|4|2", await CountersAsync(dataSource, mixed));
+        Assert.Equal("2|2|0|0", await CountersAsync(dataSource, unjudged));
+        Assert.Equal("3|2|0|0", await CountersAsync(dataSource, pruned));
+        Assert.Empty(await RowsAsync(
+            dataSource,
+            """
+            SELECT m.reasonlet_id::text FROM mnemosyne.reasonlet_metrics m
+            CROSS JOIN LATERAL (SELECT (count(*) FILTER (WHERE evaluated_success IS NOT NULL OR feedback_worked IS NOT NULL))::int AS judged_runs,
+                                       (count(*) FILTER (WHERE (evaluated_success IS NOT NULL OR feedback_worked IS NOT NULL) AND success))::int
+                                           AS judged_successes
+                                FROM mnemosyne.reasonlet_executions e WHERE e.reasonlet_id = m.reasonlet_id) a
+            WHERE (m.judged_runs, m.judged_successes) <> (a.judged_runs, a.judged_successes)
+            """));
+        Assert.Equal(
+            "dimensions=3,hnsw_ef_construction=64,hnsw_m=16,min_binary_schema=3,schema_version=5",
+            string.Join(",", await RowsAsync(dataSource, "SELECT key || '=' || value FROM mnemosyne.settings ORDER BY key")));
+        Assert.Equal("1,2,3,4,5", string.Join(",", await RowsAsync(dataSource, "SELECT version::text FROM __zaorm_migrations ORDER BY version")));
+
+        // The upgraded store keeps the counters: a verdict that agrees with the agent's failure makes its run judged.
+        Assert.True((await store.AppendFeedbackAsync(
+            new ReasonletScope("old"), new ExecutionId(agentOnlyFailure), new ReasonletFeedback(0.5, 0.5, 0.5, false), Ct)).IsSuccess);
+        Assert.Equal("10|6|5|2", await CountersAsync(dataSource, mixed));
+    }
+
+    /// <summary>
+    /// Creates a database at the 2.3 schema: <paramref name="mixed"/> has runs of every kind, <paramref name="unjudged"/>
+    /// agent-only runs, and <paramref name="pruned"/> counters but no runs left.
+    /// </summary>
+    private async Task<NpgsqlDataSource> Phase2DatabaseAsync(Guid mixed, Guid unjudged, Guid pruned, Guid agentOnlyFailure)
+    {
         var dataSource = await fixture.CreateEmptyDatabaseAsync();
         await using (var connection = (await dataSource.OpenConnectionAsync(Ct)).AsAsync())
         {
@@ -520,10 +569,6 @@ public sealed class MigrationTests(PgVectorFixture fixture) : IClassFixture<PgVe
             await new MigrationRunner(connection, new MigrationsUpTo(source, 2), new PostgresMigrationDialect()).RunAsync(Ct);
         }
 
-        var mixed = Guid.CreateVersion7();
-        var unjudged = Guid.CreateVersion7();
-        var pruned = Guid.CreateVersion7();
-        var agentOnlyFailure = Guid.CreateVersion7();
         await Entries.ExecuteAsync(
             dataSource,
             """
@@ -564,33 +609,8 @@ public sealed class MigrationTests(PgVectorFixture fixture) : IClassFixture<PgVe
             mixed,
             unjudged,
             pruned);
-        var store = new ReasonletPostgreSqlStore(dataSource, new MnemosynePostgreSqlOptions { Dimensions = 3 });
-        AssertNotMigrated((await store.GetAsync(new ReasonletScope("old"), new ReasonletId(mixed), Ct)).Error);
 
-        Assert.True((await store.MigrateAsync(Ct)).IsSuccess);
-
-        Assert.Equal("10|6|4|2", await CountersAsync(dataSource, mixed));
-        Assert.Equal("2|2|0|0", await CountersAsync(dataSource, unjudged));
-        Assert.Equal("3|2|0|0", await CountersAsync(dataSource, pruned));
-        Assert.Empty(await RowsAsync(
-            dataSource,
-            """
-            SELECT m.reasonlet_id::text FROM mnemosyne.reasonlet_metrics m
-            CROSS JOIN LATERAL (SELECT (count(*) FILTER (WHERE evaluated_success IS NOT NULL OR feedback_worked IS NOT NULL))::int AS judged_runs,
-                                       (count(*) FILTER (WHERE (evaluated_success IS NOT NULL OR feedback_worked IS NOT NULL) AND success))::int
-                                           AS judged_successes
-                                FROM mnemosyne.reasonlet_executions e WHERE e.reasonlet_id = m.reasonlet_id) a
-            WHERE (m.judged_runs, m.judged_successes) <> (a.judged_runs, a.judged_successes)
-            """));
-        Assert.Equal(
-            "dimensions=3,hnsw_ef_construction=64,hnsw_m=16,min_binary_schema=3,schema_version=5",
-            string.Join(",", await RowsAsync(dataSource, "SELECT key || '=' || value FROM mnemosyne.settings ORDER BY key")));
-        Assert.Equal("1,2,3,4,5", string.Join(",", await RowsAsync(dataSource, "SELECT version::text FROM __zaorm_migrations ORDER BY version")));
-
-        // The upgraded store keeps the counters: a verdict that agrees with the agent's failure makes its run judged.
-        Assert.True((await store.AppendFeedbackAsync(
-            new ReasonletScope("old"), new ExecutionId(agentOnlyFailure), new ReasonletFeedback(0.5, 0.5, 0.5, false), Ct)).IsSuccess);
-        Assert.Equal("10|6|5|2", await CountersAsync(dataSource, mixed));
+        return dataSource;
     }
 
     [Fact]
@@ -705,11 +725,13 @@ public sealed class MigrationTests(PgVectorFixture fixture) : IClassFixture<PgVe
 
     private static async Task<string> SnapshotAsync(NpgsqlDataSource dataSource) => string.Join(
         " | ",
-        await EmbeddingTypeAsync(dataSource),
-        await HnswIndexAsync(dataSource),
-        string.Join(",", await RowsAsync(dataSource, "SELECT key || '=' || value FROM mnemosyne.settings ORDER BY key")),
-        string.Join(",", await RowsAsync(dataSource, "SELECT source || ':' || version || ':' || name FROM __zaorm_migrations ORDER BY 1")),
-        string.Join(",", await RowsAsync(dataSource, "SELECT indexname FROM pg_indexes WHERE schemaname = 'mnemosyne' ORDER BY 1")));
+        [
+            await EmbeddingTypeAsync(dataSource),
+            await HnswIndexAsync(dataSource),
+            string.Join(",", await RowsAsync(dataSource, "SELECT key || '=' || value FROM mnemosyne.settings ORDER BY key")),
+            string.Join(",", await RowsAsync(dataSource, "SELECT source || ':' || version || ':' || name FROM __zaorm_migrations ORDER BY 1")),
+            string.Join(",", await RowsAsync(dataSource, "SELECT indexname FROM pg_indexes WHERE schemaname = 'mnemosyne' ORDER BY 1")),
+        ]);
 
     private static async Task<T> ScalarAsync<T>(NpgsqlDataSource dataSource, string sql)
     {

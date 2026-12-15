@@ -162,7 +162,7 @@ public class GraphHashTests
         var first = TestData.Graph() with { Properties = Props(("a.x", "[1,2]")) };
         var second = TestData.Graph() with { Properties = Props(("a.x", "[2,1]")) };
 
-        Assert.NotEqual(Hash(first), Hash(second));
+        Assert.NotEqual(Hash(first), Hash(second), StringComparer.Ordinal);
     }
 
     public static TheoryData<string> Changes =>
@@ -196,7 +196,7 @@ public class GraphHashTests
             _ => throw new ArgumentOutOfRangeException(nameof(change), change, null),
         };
 
-        Assert.NotEqual(Hash(graph), Hash(changed));
+        Assert.NotEqual(Hash(graph), Hash(changed), StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -208,7 +208,7 @@ public class GraphHashTests
     {
         var graph = GoldenGraph();
 
-        Assert.NotEqual(CanonicalGraphWriter.Hash(graph), CanonicalGraphWriter.Hash(graph with { SchemaVersion = 2 }));
+        Assert.NotEqual(CanonicalGraphWriter.Hash(graph), CanonicalGraphWriter.Hash(graph with { SchemaVersion = 2 }), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -235,7 +235,7 @@ public class GraphHashTests
         var integer = TestData.Graph() with { Properties = Props(("a.x", "1")) };
         var real = TestData.Graph() with { Properties = Props(("a.x", "1.0")) };
 
-        Assert.NotEqual(Hash(integer), Hash(real));
+        Assert.NotEqual(Hash(integer), Hash(real), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -272,7 +272,7 @@ public class GraphHashTests
     {
         var graph = TestData.Graph() with
         {
-            Properties = new Dictionary<string, JsonElement> { ["a.x"] = default },
+            Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["a.x"] = default },
         };
 
         var result = graph.ComputeContentHash();

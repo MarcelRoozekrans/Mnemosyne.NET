@@ -7,8 +7,8 @@ using ZeroAlloc.Results;
 namespace Mnemosyne.NET.PostgreSql.Tests;
 
 /// <summary>The non-parallel collection the telemetry tests run in.</summary>
-[CollectionDefinition(nameof(TelemetryCollection), DisableParallelization = true)]
-public sealed class TelemetryCollection;
+[CollectionDefinition(nameof(TelemetryCollectionDefinition), DisableParallelization = true)]
+public sealed class TelemetryCollectionDefinition;
 
 /// <summary>The signals every store operation emits, against a real database.</summary>
 /// <remarks>
@@ -19,9 +19,17 @@ public sealed class TelemetryCollection;
 /// runs in a non-parallel collection, which xunit runs alone after the parallel ones, so a filter bug could not
 /// hide behind an empty process either.
 /// </remarks>
-[Collection(nameof(TelemetryCollection))]
+[Collection(nameof(TelemetryCollectionDefinition))]
 public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVectorFixture>
 {
+    private static readonly float[] OtherEmbedding = [0f, 1f, 0f];
+
+    private static readonly float[] UnitQuery = [1f, 0f, 0f];
+
+    private static readonly float[] ShortQuery = [1f, 0f];
+
+    private static readonly float[] ShortEmbedding = [1f, 0.5f];
+
     private static readonly ReasonletOutcome Success = new(true, TimeSpan.FromMilliseconds(10), 0.5);
     private static readonly ReasonletFeedback Feedback = new(0.5, 0.5, 0.5);
     private static readonly TimeSpan FiveDays = TimeSpan.FromDays(5);
@@ -60,7 +68,7 @@ public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVe
         AssertRemembered(activities[2], "NewVersion", versioned);
         Assert.Equal(
             ["NewReasonlet", "ExecutionOnly", "NewVersion"],
-            capture.Of("mnemosyne.reasonlets.remembered").Select(m => Assert.IsType<string>(m.Tag("mnemosyne.capture_kind"))));
+            capture.Of("mnemosyne.reasonlets.remembered").Select(m => Assert.IsType<string>(m.Tag("mnemosyne.capture_kind"))), StringComparer.Ordinal);
         Assert.All(capture.Of("mnemosyne.reasonlets.remembered"), m => Assert.Equal(1, m.Value));
         Assert.All(capture.Of("mnemosyne.reasonlets.remembered"), m => Assert.Single(m.Tags));
         Assert.Equal(3, capture.Of("mnemosyne.operations").Count(m => Equals(m.Tag("mnemosyne.outcome"), "ok")));
@@ -255,7 +263,7 @@ public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVe
         Assert.Equal(ActivityStatusCode.Error, activities[1].Status);
         Assert.Equal(
             ["ok", "NotFound"],
-            capture.Of("mnemosyne.operations").Select(m => Assert.IsType<string>(m.Tag("mnemosyne.outcome"))));
+            capture.Of("mnemosyne.operations").Select(m => Assert.IsType<string>(m.Tag("mnemosyne.outcome"))), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -263,8 +271,8 @@ public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVe
     {
         var store = await MigratedStoreAsync();
         var scope = PgVectorFixture.NewScope();
-        await store.RememberAsync(Entries.Entry(scope), Ct);
-        await store.RememberAsync(Entries.Entry(scope, Entries.Graph("b"), embedding: new float[] { 0f, 1f, 0f }), Ct);
+        _ = await store.RememberAsync(Entries.Entry(scope), Ct);
+        _ = await store.RememberAsync(Entries.Entry(scope, Entries.Graph("b"), embedding: OtherEmbedding), Ct);
         using var capture = new TelemetryCapture();
 
         var candidates = (await store.SearchAsync(scope, new float[] { 1f, 0.5f, -0.25f }, null, 5, Ct)).Value;
@@ -286,7 +294,7 @@ public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVe
         var store = await MigratedStoreAsync();
         using var capture = new TelemetryCapture();
 
-        var candidates = (await store.SearchAsync(PgVectorFixture.NewScope(), new float[] { 1f, 0f, 0f }, null, 3, Ct)).Value;
+        var candidates = (await store.SearchAsync(PgVectorFixture.NewScope(), UnitQuery, null, 3, Ct)).Value;
 
         Assert.Empty(candidates);
         Assert.Equal(
@@ -301,7 +309,7 @@ public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVe
         var store = await MigratedStoreAsync();
         using var capture = new TelemetryCapture();
 
-        var result = await store.SearchAsync(PgVectorFixture.NewScope(), new float[] { 1f, 0f }, null, 3, Ct);
+        var result = await store.SearchAsync(PgVectorFixture.NewScope(), ShortQuery, null, 3, Ct);
 
         Assert.Equal(MnemosyneErrorCode.Validation, result.Error.Code);
         Assert.Equal(
@@ -318,7 +326,7 @@ public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVe
         var store = await MigratedStoreAsync();
         var scope = PgVectorFixture.NewScope();
         var receipt = (await store.RememberAsync(Entries.Entry(scope), Ct)).Value;
-        await store.AppendExecutionAsync(scope, receipt.Id, Success, Entries.Provenance(), null, Ct);
+        _ = await store.AppendExecutionAsync(scope, receipt.Id, Success, Entries.Provenance(), null, Ct);
         using var capture = new TelemetryCapture();
 
         var result = (await store.EraseAsync(new ReasonletErasure(scope, bySubject ? "subject-1" : null), Ct)).Value;
@@ -402,8 +410,8 @@ public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVe
     {
         var store = await MigratedStoreAsync();
         var scope = PgVectorFixture.NewScope();
-        await store.RememberAsync(Entries.Entry(scope) with { ReviewRequired = true }, Ct);
-        await store.RememberAsync(Entries.Entry(scope, Entries.Graph("b")) with { ReviewRequired = true }, Ct);
+        _ = await store.RememberAsync(Entries.Entry(scope) with { ReviewRequired = true }, Ct);
+        _ = await store.RememberAsync(Entries.Entry(scope, Entries.Graph("b")) with { ReviewRequired = true }, Ct);
         using var capture = new TelemetryCapture();
 
         Assert.Equal(2, (await store.ListPendingAsync(scope, 5, null, Ct)).Value.Count);
@@ -419,8 +427,8 @@ public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVe
     {
         var store = await MigratedStoreAsync();
         var scope = PgVectorFixture.NewScope();
-        await store.RememberAsync(Entries.Entry(scope), Ct);
-        await store.RememberAsync(Entries.Entry(scope, Entries.Graph("b")), Ct);
+        _ = await store.RememberAsync(Entries.Entry(scope), Ct);
+        _ = await store.RememberAsync(Entries.Entry(scope, Entries.Graph("b")), Ct);
         using var capture = new TelemetryCapture();
 
         Assert.Equal(2, (await store.ListSubjectReasonletsAsync(scope, "subject-1", 5, null, Ct)).Value.Count);
@@ -436,8 +444,8 @@ public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVe
     {
         var store = await MigratedStoreAsync();
         var scope = PgVectorFixture.NewScope();
-        await store.RememberAsync(Entries.Entry(scope), Ct);
-        await store.RememberAsync(Entries.Entry(scope, Entries.Graph("b")), Ct);
+        _ = await store.RememberAsync(Entries.Entry(scope), Ct);
+        _ = await store.RememberAsync(Entries.Entry(scope, Entries.Graph("b")), Ct);
         using var capture = new TelemetryCapture();
 
         Assert.Equal(2, (await store.ListSubjectExecutionsAsync(scope, "subject-1", 5, null, Ct)).Value.Count);
@@ -471,12 +479,19 @@ public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVe
         Assert.Equal(7, capture.Activities.Count);
         foreach (var activity in capture.Activities)
         {
-            texts.AddRange(activity.TagObjects.Select(tag => $"{tag.Key}={tag.Value}"));
+            foreach (var tag in activity.TagObjects)
+            {
+                texts.Add($"{tag.Key}={tag.Value}");
+            }
+
             texts.Add(activity.StatusDescription ?? string.Empty);
             foreach (var recorded in activity.Events)
             {
                 texts.Add(recorded.Name);
-                texts.AddRange(recorded.Tags.Select(tag => $"{tag.Key}={tag.Value}"));
+                foreach (var tag in recorded.Tags)
+                {
+                    texts.Add($"{tag.Key}={tag.Value}");
+                }
             }
         }
 
@@ -485,7 +500,10 @@ public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVe
         {
             texts.Add(measurement.Instrument);
             texts.Add(measurement.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            texts.AddRange(measurement.Tags.Select(tag => $"{tag.Key}={tag.Value}"));
+            foreach (var tag in measurement.Tags)
+            {
+                texts.Add($"{tag.Key}={tag.Value}");
+            }
         }
 
         texts.AddRange(errors.Select(error => error.Message));
@@ -583,7 +601,7 @@ public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVe
             Source = $"source-{token}",
             RunId = $"run-{token}",
             SubjectId = subject,
-            Tags = new Dictionary<string, string> { [$"key-{token}"] = $"value-{token}" },
+            Tags = new Dictionary<string, string>(StringComparer.Ordinal) { [$"key-{token}"] = $"value-{token}" },
         };
         var graph = Entries.Graph(token);
         Assert.Contains(graph.Nodes, node => node.Name!.Contains(token, StringComparison.Ordinal));
@@ -607,9 +625,37 @@ public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVe
         Assert.True((await store.PruneAsync(new ReasonletRetention { Scope = scope, ExecutionsOlderThan = FiveDays }, Ct)).IsSuccess);
 
         // A failure result too: the same user data, with an embedding of the wrong dimension.
-        var invalid = await store.RememberAsync(entry with { Embedding = new float[] { 1f, 0.5f } }, Ct);
+        var invalid = await store.RememberAsync(entry with { Embedding = ShortEmbedding }, Ct);
         Assert.Equal(MnemosyneErrorCode.Validation, invalid.Error.Code);
 
+        await JudgeQuotingTheTokenAsync(store, scope, capture0, provenance, token);
+
+        var activities = capture.Activities;
+        Assert.Equal(21, activities.Count);
+        Assert.Equal("Validation", activities[7].GetTagItem("error.type"));
+
+        AssertJudgeActivities(activities);
+
+        var measurements = capture.Measurements;
+        Assert.NotEmpty(measurements);
+        var emitted = TelemetryCapture.EmittedTexts(activities, measurements);
+
+        // The scan read the evaluate activity's fields, its exception events and the evaluation instruments, not only
+        // the store's tags.
+        Assert.Contains("mnemosyne.evaluator", emitted, StringComparer.Ordinal);
+        Assert.Contains("mnemosyne.evaluation.score", emitted, StringComparer.Ordinal);
+        Assert.Contains("exception.type", emitted, StringComparer.Ordinal);
+        Assert.Contains("mnemosyne.evaluations", emitted, StringComparer.Ordinal);
+        Assert.DoesNotContain(emitted, text => text is not null && text.Contains(token, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Records runs through a judging facade over the store, with the token in the capture's answer, the run's question and
+    /// answer, and the message of a judge that throws, is down or answers with an invalid name.
+    /// </summary>
+    private static async Task JudgeQuotingTheTokenAsync(
+        ReasonletPostgreSqlStore store, ReasonletScope scope, ReasonletCapture capture0, ReasonletProvenance provenance, string token)
+    {
         // The facade over the store, judging: the token in the capture's answer, the run's question and answer, and the
         // message of a judge that throws.
         var judge = new Judge();
@@ -635,11 +681,11 @@ public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVe
         Assert.True((await memory.RecordExecutionAsync(run, Ct)).IsSuccess);
         judge.Answer = new ReasonletEvaluation(true, 0.5, new string('x', 80) + token);
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await memory.RecordExecutionAsync(run, Ct));
+    }
 
-        var activities = capture.Activities;
-        Assert.Equal(21, activities.Count);
-        Assert.Equal("Validation", activities[7].GetTagItem("error.type"));
-
+    /// <summary>Checks the activities of the judged runs that <see cref="JudgeQuotingTheTokenAsync"/> records.</summary>
+    private static void AssertJudgeActivities(IReadOnlyList<Activity> activities)
+    {
         // The throwing judge: its evaluate activity shows the failure, and the run falls back to the agent's verdict.
         Assert.Equal("mnemosyne.evaluate", activities[14].OperationName);
         Assert.Equal("System.Net.Http.HttpRequestException", activities[14].GetTagItem("error.type"));
@@ -656,43 +702,6 @@ public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVe
         Assert.Equal("mnemosyne.evaluate", activities[20].OperationName);
         Assert.Equal("System.InvalidOperationException", activities[20].GetTagItem("error.type"));
         Assert.Null(activities[20].GetTagItem("mnemosyne.evaluator"));
-        var measurements = capture.Measurements;
-        Assert.NotEmpty(measurements);
-        var emitted = new List<string?>();
-        foreach (var activity in activities)
-        {
-            emitted.Add(activity.DisplayName);
-            emitted.Add(activity.OperationName);
-            emitted.Add(activity.StatusDescription);
-            emitted.Add(activity.TraceStateString);
-            foreach (var link in activity.Links)
-            {
-                emitted.Add(link.Context.TraceState);
-                emitted.AddRange(Flatten(link.Tags ?? []));
-            }
-
-            emitted.AddRange(Flatten(activity.TagObjects));
-            emitted.AddRange(activity.Baggage.SelectMany(b => new[] { b.Key, b.Value }));
-            foreach (var recorded in activity.Events)
-            {
-                emitted.Add(recorded.Name);
-                emitted.AddRange(Flatten(recorded.Tags));
-            }
-        }
-
-        foreach (var measurement in measurements)
-        {
-            emitted.Add(measurement.Instrument);
-            emitted.AddRange(Flatten(measurement.Tags));
-        }
-
-        // The scan read the evaluate activity's fields, its exception events and the evaluation instruments, not only
-        // the store's tags.
-        Assert.Contains("mnemosyne.evaluator", emitted);
-        Assert.Contains("mnemosyne.evaluation.score", emitted);
-        Assert.Contains("exception.type", emitted);
-        Assert.Contains("mnemosyne.evaluations", emitted);
-        Assert.DoesNotContain(emitted, text => text is not null && text.Contains(token, StringComparison.Ordinal));
     }
 
     /// <summary>An evaluator that answers <see cref="Answer"/>, or throws <see cref="Throw"/> when it is set.</summary>
@@ -706,9 +715,6 @@ public sealed class TelemetryTests(PgVectorFixture fixture) : IClassFixture<PgVe
             ReasonletEvaluationRequest request, CancellationToken ct) =>
             Throw is { } thrown ? throw thrown : ValueTask.FromResult(Answer);
     }
-
-    private static IEnumerable<string?> Flatten(IEnumerable<KeyValuePair<string, object?>> tags) =>
-        tags.SelectMany(tag => new[] { tag.Key, Convert.ToString(tag.Value, System.Globalization.CultureInfo.InvariantCulture) });
 
     /// <summary>The one activity of the capture, which must have the expected name.</summary>
     private static Activity Single(TelemetryCapture capture, string name)
