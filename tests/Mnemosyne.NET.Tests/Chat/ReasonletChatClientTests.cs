@@ -9,7 +9,7 @@ namespace Mnemosyne.NET.Tests.Chat;
 
 /// <summary>What the chat middleware recalls, injects, exposes and hands to the capture queue on a non-streaming call.</summary>
 /// <remarks>The class shares the recall telemetry's non-parallel collection, because it asserts the recall counter.</remarks>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class ReasonletChatClientTests : IAsyncDisposable
 {
     private const string Recalls = "mnemosyne.chat.recalls";
@@ -308,7 +308,7 @@ public sealed class ReasonletChatClientTests : IAsyncDisposable
         Assert.Equal(messages, Assert.Single(inner.Requests));
         AssertRecall(telemetry, "skipped", "continuation");
         var captured = await CapturedAsync();
-        if (last == "empty")
+        if (string.Equals(last, "empty", StringComparison.Ordinal))
         {
             // Nothing to capture without a question, but the call still went to the queue and on to the processor.
             Assert.Empty(captured);
@@ -342,7 +342,7 @@ public sealed class ReasonletChatClientTests : IAsyncDisposable
         Assert.Equal([ReasonletChatOptionsExtensions.ScopeKey], options.AdditionalProperties!.Keys);
         Assert.Single(messages);
         Assert.All(inner.Options, sent => Assert.NotSame(options, sent));
-        Assert.All(inner.Options, sent => Assert.Equal(["other_tool", ReasonletTools.FindProcedureName], sent!.Tools!.Select(t => t.Name)));
+        Assert.All(inner.Options, sent => Assert.Equal(["other_tool", ReasonletTools.FindProcedureName], sent!.Tools!.Select(t => t.Name), StringComparer.Ordinal));
     }
 
     [Fact]
@@ -433,8 +433,8 @@ public sealed class ReasonletChatClientTests : IAsyncDisposable
             Result<IReadOnlyList<ReasonletMatch>, MnemosyneError>.Success(query.Top == 1 ? [] : [looked]));
         var inner = FakeChatClient.Replying(async (_, options, ct) =>
         {
-            var tool = (AIFunction)options!.Tools!.Single(t => t.Name == ReasonletTools.FindProcedureName);
-            await tool.InvokeAsync(new AIFunctionArguments { ["question"] = "refunds" }, ct);
+            var tool = (AIFunction)options!.Tools!.Single(t => string.Equals(t.Name, ReasonletTools.FindProcedureName, StringComparison.Ordinal));
+            await tool.InvokeAsync(new AIFunctionArguments(StringComparer.Ordinal) { ["question"] = "refunds" }, ct);
             return new ChatResponse([.. CaptureTestData.Refund().Skip(1)]);
         });
 

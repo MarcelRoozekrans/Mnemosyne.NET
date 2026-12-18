@@ -99,7 +99,8 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
 
     private async Task<UnitResult<MnemosyneError>> MigrateCoreAsync(CancellationToken ct)
     {
-        await using var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        await using var connectionScope = connection.ConfigureAwait(false);
 
         // Before the migrations, which an older server cannot even parse.
         var server = await new SettingsRepository(connection).GetServerVersionAsync(ct).ConfigureAwait(false);
@@ -128,7 +129,8 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
                 $"pgvector {vectorVersion ?? "(not installed)"} is installed, but the store needs pgvector {PgVectorVersion.Minimum} or later for iterative index scans.");
         }
 
-        await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await using var transactionScope = transaction.ConfigureAwait(false);
         var settings = new SettingsRepository(connection);
         await settings.LockAsync(transaction, ct).ConfigureAwait(false);
 
@@ -234,34 +236,20 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
         // The hash is of the capture's graph and is never recomputed from stored text, so a graph read back unchanged matches.
         var hash = OrThrow(capture.Graph.ComputeContentHash(), "Hashing a validated graph");
 
-        await using var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        await using var connectionScope = connection.ConfigureAwait(false);
 
         // Named rather than left to a default. The row locks serialize the writes, and each statement must then see
         // what the lock holder committed: at REPEATABLE READ a waiting child would miss its sibling's version.
-        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+        var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+        await using var transactionScope = transaction.ConfigureAwait(false);
         var reasonlets = new ReasonletRepository(connection);
         var executions = new ExecutionRepository(connection);
 
         ReasonletReceipt receipt;
         if (capture.ParentId is not { } parentId)
         {
-            // A parentless repeat of a shape the scope holds is an execution of it, not another Reasonlet. The advisory
-            // lock on the scope and hash comes before any row lock, so two parentless remembers of one shape run one
-            // after the other and the second sees the first's row; no unique index can do this, because one hash may
-            // sit on several rows.
-            var scope = capture.Scope.Value;
-            await reasonlets.LockContentHashAsync(scope, hash, transaction, ct).ConfigureAwait(false);
-            if (await reasonlets.LockHashMatchAsync(scope, hash, transaction, ct).ConfigureAwait(false) is { } match)
-            {
-                receipt = await RecordExecutionOnlyAsync(
-                    executions, entry, match.Id, match.Version, match.Status, transaction, ct).ConfigureAwait(false);
-            }
-            else
-            {
-                receipt = await InsertReasonletAsync(
-                    reasonlets, executions, entry, hash, LineageVersions.Initial, null, ReasonletCaptureKind.NewReasonlet, transaction, ct)
-                    .ConfigureAwait(false);
-            }
+            receipt = await RememberParentlessAsync(reasonlets, executions, entry, hash, transaction, ct).ConfigureAwait(false);
         }
         else
         {
@@ -278,42 +266,90 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
             }
             else
             {
-                // The lineage is the top above the parent and the top's whole subtree, derived from parent_id within the
-                // scope. Every lock is taken going up the tree: the parent FOR NO KEY UPDATE, then each ancestor between
-                // the parent and the top FOR KEY SHARE, bottom-up, then the top FOR NO KEY UPDATE. When the parent is the
-                // top, the top lock is a re-lock. A transaction only ever waits for a row above every row it holds, so
-                // remembers cannot deadlock one another. The parentless path's advisory lock does not change this: it is
-                // taken before any row lock, and never on this path, so no remember waits for it while holding a row.
-                var scope = capture.Scope.Value;
-                var path = FollowToTop(parent.Id, await reasonlets.WalkUpAsync(scope, parent.Id, transaction, ct).ConfigureAwait(false));
-
-                // The path locks hold every link from the parent to the top until commit, because an erase must delete
-                // an ancestor to cut a link. A row that vanished between the walk and its lock means a concurrent erase
-                // already cut the path, so the walk's top and subtree are stale: a lost race with an erase.
-                // Between the parent and the top; none when the parent is the top or its child.
-                var ancestors = path[1..Math.Max(1, path.Length - 1)];
-                if (ancestors.Length > 0
-                    && await reasonlets.LockAncestorsAsync(scope, ancestors, transaction, ct).ConfigureAwait(false) != ancestors.Length)
-                {
-                    return LineageConflict();
-                }
-
-                var top = path[^1];
-                if (await reasonlets.LockLineageTopAsync(scope, top, transaction, ct).ConfigureAwait(false) is null)
-                {
-                    return LineageConflict();
-                }
-
-                var lineage = (await reasonlets.GetLineageMinorAsync(scope, top, transaction, ct).ConfigureAwait(false))!;
-                var version = LineageVersions.Next(lineage.MaxMinor, lineage.Malformed);
-                receipt = await InsertReasonletAsync(
-                    reasonlets, executions, entry, hash, version, parent.Id, ReasonletCaptureKind.NewVersion, transaction, ct)
+                var created = await RememberNewVersionAsync(reasonlets, executions, entry, hash, parent, transaction, ct)
                     .ConfigureAwait(false);
+                if (created.IsFailure)
+                {
+                    return created.Error;
+                }
+
+                receipt = created.Value;
             }
         }
 
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return receipt;
+    }
+
+    /// <summary>Records a parentless entry as a run of the scope's Reasonlet of the same shape, else as a new Reasonlet.</summary>
+    /// <returns>The receipt.</returns>
+    private static async Task<ReasonletReceipt> RememberParentlessAsync(
+        ReasonletRepository reasonlets,
+        ExecutionRepository executions,
+        ReasonletStoreEntry entry,
+        string hash,
+        IAsyncDbTransaction transaction,
+        CancellationToken ct)
+    {
+        // A parentless repeat of a shape the scope holds is an execution of it, not another Reasonlet. The advisory
+        // lock on the scope and hash comes before any row lock, so two parentless remembers of one shape run one
+        // after the other and the second sees the first's row; no unique index can do this, because one hash may
+        // sit on several rows.
+        var scope = entry.Capture.Scope.Value;
+        await reasonlets.LockContentHashAsync(scope, hash, transaction, ct).ConfigureAwait(false);
+        if (await reasonlets.LockHashMatchAsync(scope, hash, transaction, ct).ConfigureAwait(false) is { } match)
+        {
+            return await RecordExecutionOnlyAsync(
+                executions, entry, match.Id, match.Version, match.Status, transaction, ct).ConfigureAwait(false);
+        }
+
+        return await InsertReasonletAsync(
+            reasonlets, executions, entry, hash, LineageVersions.Initial, null, ReasonletCaptureKind.NewReasonlet, transaction, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Inserts a child of <paramref name="parent"/> as the next version of its lineage, under the lineage locks.</summary>
+    /// <returns>The receipt, or a conflict when a concurrent erase cut the path to the lineage's top.</returns>
+    private static async Task<Result<ReasonletReceipt, MnemosyneError>> RememberNewVersionAsync(
+        ReasonletRepository reasonlets,
+        ExecutionRepository executions,
+        ReasonletStoreEntry entry,
+        string hash,
+        ParentRow parent,
+        IAsyncDbTransaction transaction,
+        CancellationToken ct)
+    {
+        // The lineage is the top above the parent and the top's whole subtree, derived from parent_id within the
+        // scope. Every lock is taken going up the tree: the parent FOR NO KEY UPDATE, then each ancestor between
+        // the parent and the top FOR KEY SHARE, bottom-up, then the top FOR NO KEY UPDATE. When the parent is the
+        // top, the top lock is a re-lock. A transaction only ever waits for a row above every row it holds, so
+        // remembers cannot deadlock one another. The parentless path's advisory lock does not change this: it is
+        // taken before any row lock, and never on this path, so no remember waits for it while holding a row.
+        var scope = entry.Capture.Scope.Value;
+        var path = FollowToTop(parent.Id, await reasonlets.WalkUpAsync(scope, parent.Id, transaction, ct).ConfigureAwait(false));
+
+        // The path locks hold every link from the parent to the top until commit, because an erase must delete
+        // an ancestor to cut a link. A row that vanished between the walk and its lock means a concurrent erase
+        // already cut the path, so the walk's top and subtree are stale: a lost race with an erase.
+        // Between the parent and the top; none when the parent is the top or its child.
+        var ancestors = path[1..Math.Max(1, path.Length - 1)];
+        if (ancestors.Length > 0
+            && await reasonlets.LockAncestorsAsync(scope, ancestors, transaction, ct).ConfigureAwait(false) != ancestors.Length)
+        {
+            return LineageConflict();
+        }
+
+        var top = path[^1];
+        if (await reasonlets.LockLineageTopAsync(scope, top, transaction, ct).ConfigureAwait(false) is null)
+        {
+            return LineageConflict();
+        }
+
+        var lineage = (await reasonlets.GetLineageMinorAsync(scope, top, transaction, ct).ConfigureAwait(false))!;
+        var version = LineageVersions.Next(lineage.MaxMinor, lineage.Malformed);
+        return await InsertReasonletAsync(
+            reasonlets, executions, entry, hash, version, parent.Id, ReasonletCaptureKind.NewVersion, transaction, ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -489,7 +525,8 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
 
     private async Task<Result<ReasonletDefinition, MnemosyneError>> GetCoreAsync(ReasonletScope scope, ReasonletId id, CancellationToken ct)
     {
-        await using var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        await using var connectionScope = connection.ConfigureAwait(false);
         var row = await new ReasonletRepository(connection).GetAsync(scope.Value, id.Value, ct).ConfigureAwait(false);
         if (row is null)
         {
@@ -575,7 +612,8 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
         ReasonletScope scope, ReasonletId id, ReasonletOutcome outcome, ReasonletProvenance provenance, ReasonletEvaluation? evaluation, CancellationToken ct)
     {
         var executionId = ExecutionId.New();
-        await using var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        await using var connectionScope = connection.ConfigureAwait(false);
         var inserted = await new ExecutionRepository(connection).InsertAsync(
             executionId.Value,
             id.Value,
@@ -698,10 +736,12 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
     private async Task<Result<bool, MnemosyneError>> AppendFeedbackCoreAsync(
         ReasonletScope scope, ExecutionId execution, ReasonletFeedback feedback, CancellationToken ct)
     {
-        await using var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        await using var connectionScope = connection.ConfigureAwait(false);
 
         // Named rather than left to a default: each statement must see what committed while the one before it waited.
-        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+        var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+        await using var transactionScope = transaction.ConfigureAwait(false);
         var executions = new ExecutionRepository(connection);
         var id = execution.Value;
         var reasonletId = await executions.GetReasonletOfAsync(id, scope.Value, transaction, ct).ConfigureAwait(false);
@@ -871,8 +911,10 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
     private async Task<Result<IReadOnlyList<ReasonletCandidate>, MnemosyneError>> SearchCoreAsync(
         ReasonletScope scope, ReadOnlyMemory<float> embedding, string? intent, int limit, CancellationToken ct)
     {
-        await using var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
-        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+        var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        await using var connectionScope = connection.ConfigureAwait(false);
+        var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+        await using var transactionScope = transaction.ConfigureAwait(false);
         await ApplySearchSettingsAsync(connection, transaction, limit, ct).ConfigureAwait(false);
         var rows = await new ReasonletRepository(connection).SearchAsync(scope.Value, ToArray(embedding), intent, limit, transaction, ct).ConfigureAwait(false);
         var roots = new Dictionary<Guid, Guid>();
@@ -966,8 +1008,10 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
     private async Task<Result<ReasonletErasureResult, MnemosyneError>> EraseCoreAsync(ReasonletErasure erasure, CancellationToken ct)
     {
         var scope = erasure.Scope.Value;
-        await using var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
-        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+        var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        await using var connectionScope = connection.ConfigureAwait(false);
+        var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+        await using var transactionScope = transaction.ConfigureAwait(false);
         await SetLocalAsync(connection, transaction, "SET LOCAL jit = off", ct).ConfigureAwait(false);
         var reasonlets = new ReasonletRepository(connection);
         var executions = new ExecutionRepository(connection);
@@ -1043,7 +1087,8 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
     private async Task<Result<IReadOnlyList<ReasonletRecord>, MnemosyneError>> ListSubjectReasonletsCoreAsync(
         ReasonletScope scope, string subjectId, int limit, ReasonletId? after, CancellationToken ct)
     {
-        await using var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        await using var connectionScope = connection.ConfigureAwait(false);
         var rows = await new ReasonletRepository(connection).ListSubjectReasonletsAsync(scope.Value, subjectId, after?.Value, limit, ct).ConfigureAwait(false);
         var records = new List<ReasonletRecord>(rows.Count);
         foreach (var row in rows)
@@ -1105,7 +1150,8 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
     private async Task<Result<IReadOnlyList<ReasonletExecutionRecord>, MnemosyneError>> ListSubjectExecutionsCoreAsync(
         ReasonletScope scope, string subjectId, int limit, ExecutionId? after, CancellationToken ct)
     {
-        await using var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        await using var connectionScope = connection.ConfigureAwait(false);
         var rows = await new ExecutionRepository(connection).ListSubjectExecutionsAsync(scope.Value, subjectId, after?.Value, limit, ct).ConfigureAwait(false);
         var records = new List<ReasonletExecutionRecord>(rows.Count);
         foreach (var row in rows)
@@ -1172,7 +1218,8 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
     // and answers NotFound only for the latter.
     private async Task<Result<bool, MnemosyneError>> ApproveCoreAsync(ReasonletScope scope, ReasonletId id, CancellationToken ct)
     {
-        await using var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        await using var connectionScope = connection.ConfigureAwait(false);
         var reasonlets = new ReasonletRepository(connection);
         if (await reasonlets.ApproveAsync(scope.Value, id.Value, ct).ConfigureAwait(false) is not null)
         {
@@ -1213,8 +1260,10 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
     // failure that still happens answers Conflict.
     private async Task<Result<bool, MnemosyneError>> RejectCoreAsync(ReasonletScope scope, ReasonletId id, CancellationToken ct)
     {
-        await using var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
-        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+        var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        await using var connectionScope = connection.ConfigureAwait(false);
+        var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+        await using var transactionScope = transaction.ConfigureAwait(false);
         var reasonlets = new ReasonletRepository(connection);
         Guid[] doomed = [id.Value];
 
@@ -1292,7 +1341,8 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
     private async Task<Result<IReadOnlyList<ReasonletReview>, MnemosyneError>> ListPendingCoreAsync(
         ReasonletScope scope, int limit, ReasonletId? after, CancellationToken ct)
     {
-        await using var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        await using var connectionScope = connection.ConfigureAwait(false);
         var rows = await new ReasonletRepository(connection).ListPendingAsync(scope.Value, after?.Value, limit, ct).ConfigureAwait(false);
         var reviews = new List<ReasonletReview>(rows.Count);
         foreach (var row in rows)
@@ -1608,8 +1658,10 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
     /// </summary>
     private async Task<Guid[]> ListIdleReasonletsAsync(string? scope, DateTime cutoff, CancellationToken ct)
     {
-        await using var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
-        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+        var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        await using var connectionScope = connection.ConfigureAwait(false);
+        var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+        await using var transactionScope = transaction.ConfigureAwait(false);
         await SetLocalAsync(connection, transaction, "SET LOCAL jit = off", ct).ConfigureAwait(false);
         var retention = new RetentionRepository(connection);
         var idle = scope is null
@@ -1621,7 +1673,8 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
 
     private async Task<DateTime> ReadNowAsync(CancellationToken ct)
     {
-        await using var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        await using var connectionScope = connection.ConfigureAwait(false);
 
         return await new RetentionRepository(connection).NowAsync(ct).ConfigureAwait(false);
     }
@@ -1683,8 +1736,10 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
 
     private async Task<T> RunPruneBatchOnceAsync<T>(Func<IAsyncDbConnection, IAsyncDbTransaction, Task<T>> batch, CancellationToken ct)
     {
-        await using var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
-        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+        var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        await using var connectionScope = connection.ConfigureAwait(false);
+        var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+        await using var transactionScope = transaction.ConfigureAwait(false);
         await SetLocalAsync(connection, transaction, "SET LOCAL jit = off", ct).ConfigureAwait(false);
         if (BeforePruneBatch is { } before)
         {
@@ -1739,7 +1794,8 @@ public sealed class ReasonletPostgreSqlStore : IReasonletStore
 
     private async Task<UnitResult<MnemosyneError>> CheckMigratedAsync(CancellationToken ct)
     {
-        await using var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        var connection = (await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false)).AsAsync();
+        await using var connectionScope = connection.ConfigureAwait(false);
         var settings = new SettingsRepository(connection);
         var recorded = await settings.SettingsTableExistsAsync(ct).ConfigureAwait(false)
             ? await settings.GetDimensionsAsync(ct).ConfigureAwait(false)

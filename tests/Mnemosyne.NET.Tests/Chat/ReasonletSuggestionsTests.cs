@@ -9,7 +9,7 @@ namespace Mnemosyne.NET.Tests.Chat;
 
 /// <summary>The public recall step that every integration shares, and the signals it emits.</summary>
 /// <remarks>The class shares the recall telemetry's non-parallel collection, because it asserts the recall counter.</remarks>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class ReasonletSuggestionsTests
 {
     private const string Recalls = "mnemosyne.chat.recalls";

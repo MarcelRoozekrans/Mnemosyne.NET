@@ -486,7 +486,7 @@ public sealed class EraseTests(PgVectorFixture fixture) : IClassFixture<PgVector
                 Task.Run(() => EraseAsync(store, new ReasonletErasure(scope, SubjectA)), Ct),
                 Task.Run(() => EraseAsync(store, new ReasonletErasure(scope, SubjectB)), Ct));
 
-            Assert.Equal((4, 8), (results.Sum(x => x.Reasonlets), results.Sum(x => x.Executions)));
+            Assert.Equal((4, 8), Totals(results));
             Assert.Equal((0L, 0L, 0L), await CountsAsync(scope));
         }
     }
@@ -512,12 +512,24 @@ public sealed class EraseTests(PgVectorFixture fixture) : IClassFixture<PgVector
                 Task.Run(() => EraseAsync(store, new ReasonletErasure(scope, SubjectA)), Ct),
                 Task.Run(() => EraseAsync(store, new ReasonletErasure(scope, SubjectB)), Ct));
 
-            Assert.Equal((2, 42), (results.Sum(x => x.Reasonlets), results.Sum(x => x.Executions)));
+            Assert.Equal((2, 42), Totals(results));
             Assert.Equal((0L, 0L, 0L), await CountsAsync(scope));
         }
     }
 
     /// <summary>Erases and asserts that it succeeded: overlapping erases lock in one order, so neither may conflict.</summary>
+    private static (int Reasonlets, int Executions) Totals(ReasonletErasureResult[] results)
+    {
+        var (reasonlets, executions) = (0, 0);
+        foreach (var result in results)
+        {
+            reasonlets += result.Reasonlets;
+            executions += result.Executions;
+        }
+
+        return (reasonlets, executions);
+    }
+
     private static async Task<ReasonletErasureResult> EraseAsync(ReasonletPostgreSqlStore store, ReasonletErasure erasure)
     {
         var result = await store.EraseAsync(erasure, Ct);
@@ -645,7 +657,7 @@ public sealed class EraseTests(PgVectorFixture fixture) : IClassFixture<PgVector
     {
         for (var attempt = 0; attempt < 200; attempt++)
         {
-            var waiting = await Entries.ScalarAsync<long>(
+            var waiting = await Entries.ScalarAsync<long, int>(
                 fixture.DataSource,
                 "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND pid <> $1",
                 other.ProcessID);

@@ -14,7 +14,7 @@ namespace Mnemosyne.NET.Tests.AgentFramework;
 
 /// <summary>What the provider does before a run: the scope, the recall, the injection and the <c>find_procedure</c> tool.</summary>
 /// <remarks>The class shares the recall telemetry's non-parallel collection, because it asserts the recall counter.</remarks>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class ReasonletContextProviderTests : IAsyncDisposable
 {
     private const string Recalls = "mnemosyne.chat.recalls";
@@ -153,7 +153,7 @@ public sealed class ReasonletContextProviderTests : IAsyncDisposable
 
         Assert.Equal("Refunded.", response.Text);
         Assert.All(client.Options, o => Assert.Null(o!.Instructions));
-        AssertRecall(telemetry, outcome == "error" ? "Unavailable" : outcome);
+        AssertRecall(telemetry, string.Equals(outcome, "error", StringComparison.Ordinal) ? "Unavailable" : outcome);
     }
 
     [Fact]
@@ -275,7 +275,7 @@ public sealed class ReasonletContextProviderTests : IAsyncDisposable
         Assert.Empty(_memory.Queries);
         var options = Assert.Single(client.Options)!;
         Assert.Null(options.Instructions);
-        Assert.DoesNotContain(options.Tools!, tool => tool.Name == ReasonletTools.FindProcedureName);
+        Assert.DoesNotContain(options.Tools!, tool => string.Equals(tool.Name, ReasonletTools.FindProcedureName, StringComparison.Ordinal));
         var count = Assert.Single(telemetry.Of(Recalls));
         Assert.Equal("skipped", count.Tag(Outcome));
         Assert.Equal("no_scope", count.Tag("mnemosyne.skip_reason"));
@@ -316,7 +316,7 @@ public sealed class ReasonletContextProviderTests : IAsyncDisposable
         Assert.All(client.Options, o =>
         {
             Assert.Null(o!.Instructions);
-            Assert.DoesNotContain(o.Tools!, tool => tool.Name == ReasonletTools.FindProcedureName);
+            Assert.DoesNotContain(o.Tools!, tool => string.Equals(tool.Name, ReasonletTools.FindProcedureName, StringComparison.Ordinal));
         });
         var count = Assert.Single(telemetry.Of(Recalls));
         Assert.Equal("exception", count.Tag(Outcome));
@@ -338,7 +338,7 @@ public sealed class ReasonletContextProviderTests : IAsyncDisposable
         await agent.RunAsync(CaptureTestData.Question, cancellationToken: Ct);
         await agent.RunAsync(CaptureTestData.Question, cancellationToken: Ct);
 
-        var lookups = client.Options.Select(o => o!.Tools!.SingleOrDefault(tool => tool.Name == ReasonletTools.FindProcedureName)).ToList();
+        var lookups = client.Options.Select(o => o!.Tools!.SingleOrDefault(tool => string.Equals(tool.Name, ReasonletTools.FindProcedureName, StringComparison.Ordinal))).ToList();
         Assert.Equal(2, lookups.Count);
         if (expose)
         {
@@ -358,7 +358,7 @@ public sealed class ReasonletContextProviderTests : IAsyncDisposable
 
         await Agent(client, Provider(new ReasonletAgentOptions { ExposeFindProcedure = true })).RunAsync(CaptureTestData.Question, cancellationToken: Ct);
 
-        var lookups = client.Options.Select(o => o!.Tools!.Single(tool => tool.Name == ReasonletTools.FindProcedureName)).ToList();
+        var lookups = client.Options.Select(o => o!.Tools!.Single(tool => string.Equals(tool.Name, ReasonletTools.FindProcedureName, StringComparison.Ordinal))).ToList();
         Assert.Equal(2, lookups.Count);
         Assert.Same(lookups[0], lookups[1]);
     }
@@ -376,7 +376,7 @@ public sealed class ReasonletContextProviderTests : IAsyncDisposable
 
         await agent.RunAsync(CaptureTestData.Question, options: run, cancellationToken: Ct);
 
-        var tool = Assert.Single(Assert.Single(client.Options)!.Tools!, t => t.Name == ReasonletTools.FindProcedureName);
+        var tool = Assert.Single(Assert.Single(client.Options)!.Tools!, t => string.Equals(t.Name, ReasonletTools.FindProcedureName, StringComparison.Ordinal));
         Assert.Same(host, tool);
     }
 
@@ -393,7 +393,7 @@ public sealed class ReasonletContextProviderTests : IAsyncDisposable
 
         await agent.RunAsync(CaptureTestData.Question, cancellationToken: Ct);
 
-        Assert.Same(host, Assert.Single(Assert.Single(client.Options)!.Tools!, t => t.Name == ReasonletTools.FindProcedureName));
+        Assert.Same(host, Assert.Single(Assert.Single(client.Options)!.Tools!, t => string.Equals(t.Name, ReasonletTools.FindProcedureName, StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -428,7 +428,7 @@ public sealed class ReasonletContextProviderTests : IAsyncDisposable
         Assert.All(client.Options, o =>
         {
             Assert.Null(o!.Instructions);
-            Assert.DoesNotContain(o.Tools!, tool => tool.Name == ReasonletTools.FindProcedureName);
+            Assert.DoesNotContain(o.Tools!, tool => string.Equals(tool.Name, ReasonletTools.FindProcedureName, StringComparison.Ordinal));
         });
         var count = Assert.Single(telemetry.Of(Recalls));
         Assert.Equal("exception", count.Tag(Outcome));
@@ -449,9 +449,9 @@ public sealed class ReasonletContextProviderTests : IAsyncDisposable
 
         var counts = telemetry.Of(Recalls);
         Assert.Equal(2, counts.Count);
-        Assert.Single(counts, c => (string?)c.Tag("mnemosyne.skip_reason") == "continuation");
-        Assert.Single(counts, c => (string?)c.Tag(Outcome) == "exception");
-        Assert.DoesNotContain(Assert.Single(client.Options)!.Tools!, tool => tool.Name == ReasonletTools.FindProcedureName);
+        Assert.Single(counts, c => string.Equals((string?)c.Tag("mnemosyne.skip_reason"), "continuation", StringComparison.Ordinal));
+        Assert.Single(counts, c => string.Equals((string?)c.Tag(Outcome), "exception", StringComparison.Ordinal));
+        Assert.DoesNotContain(Assert.Single(client.Options)!.Tools!, tool => string.Equals(tool.Name, ReasonletTools.FindProcedureName, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -679,7 +679,7 @@ public sealed class ReasonletContextProviderTests : IAsyncDisposable
 
         public override IReadOnlyList<string> StateKeys => [];
 
-        protected override ValueTask<AIContext> InvokingCoreAsync(InvokingContext context, CancellationToken cancellationToken) =>
+        protected override ValueTask<AIContext> InvokingCoreAsync(InvokingContext context, CancellationToken cancellationToken = default) =>
             new(new AIContext());
     }
 
@@ -688,7 +688,7 @@ public sealed class ReasonletContextProviderTests : IAsyncDisposable
     {
         public override IReadOnlyList<string> StateKeys => ["tool-provider"];
 
-        protected override ValueTask<AIContext> ProvideAIContextAsync(InvokingContext context, CancellationToken cancellationToken) =>
+        protected override ValueTask<AIContext> ProvideAIContextAsync(InvokingContext context, CancellationToken cancellationToken = default) =>
             new(new AIContext { Tools = [tool] });
     }
 }

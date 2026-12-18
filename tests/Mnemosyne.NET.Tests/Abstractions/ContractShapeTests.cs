@@ -9,6 +9,18 @@ namespace Mnemosyne.NET.Tests.Abstractions;
 
 public class ContractShapeTests
 {
+    private static readonly string?[] AbstractionsFriends =
+    [
+        "Mnemosyne.NET.Tests",
+        "Mnemosyne.NET",
+        "Mnemosyne.NET.PostgreSql",
+        "Mnemosyne.NET.Minos",
+        "Mnemosyne.NET.Sentinel",
+        "Mnemosyne.NET.AgentFramework",
+    ];
+
+    private static readonly string?[] AbstractionsPackages = ["ZeroAlloc.Results"];
+
     private static readonly Type[] Contracts =
     [
         typeof(IReasonletMemory),
@@ -24,7 +36,7 @@ public class ContractShapeTests
         foreach (var contract in Contracts)
         {
             // Property accessors are checked by TheStoreExposesItsDimensionsReadOnly.
-            var methods = contract.GetMethods().Where(m => !m.IsSpecialName).ToArray();
+            var methods = Array.FindAll(contract.GetMethods(), m => !m.IsSpecialName);
             Assert.NotEmpty(methods);
             foreach (var m in methods)
             {
@@ -51,7 +63,7 @@ public class ContractShapeTests
                 Assert.True(parameters.Length > 0, label + " must take a CancellationToken ct");
                 var last = parameters[^1];
                 Assert.True(last.ParameterType == typeof(CancellationToken), label + " last parameter must be a CancellationToken");
-                Assert.True(last.Name == "ct", label + " last parameter must be named ct");
+                Assert.True(string.Equals(last.Name, "ct", StringComparison.Ordinal), label + " last parameter must be named ct");
                 Assert.False(last.HasDefaultValue, label + " ct must have no default");
             }
         }
@@ -152,9 +164,9 @@ public class ContractShapeTests
     private static string[] InitShape(Type record, params string[] optional)
     {
         Assert.DoesNotContain(record.GetConstructors(), c => c.GetParameters().Length > 0);
-        var properties = record.GetProperties().Where(p => p.DeclaringType == record && p.Name != "EqualityContract").ToArray();
-        Assert.All(properties, p => Assert.Contains(p.SetMethod!.ReturnParameter.GetRequiredCustomModifiers(), m => m.Name == "IsExternalInit"));
-        Assert.All(properties, p => Assert.Equal(!optional.Contains(p.Name), p.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), true)));
+        var properties = record.GetProperties().Where(p => p.DeclaringType == record && !string.Equals(p.Name, "EqualityContract", StringComparison.Ordinal)).ToArray();
+        Assert.All(properties, p => Assert.Contains(p.SetMethod!.ReturnParameter.GetRequiredCustomModifiers(), m => string.Equals(m.Name, "IsExternalInit", StringComparison.Ordinal)));
+        Assert.All(properties, p => Assert.Equal(!Enumerable.Contains(optional, p.Name, StringComparer.Ordinal), p.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), true)));
         return [.. properties.Select(p => p.PropertyType.Name + " " + p.Name)];
     }
 
@@ -187,7 +199,7 @@ public class ContractShapeTests
         foreach (var judged in parameters[^2..])
         {
             Assert.True(judged.HasDefaultValue);
-            Assert.Equal(0, judged.DefaultValue);
+            Assert.Equal(0, Assert.IsType<int>(judged.DefaultValue));
         }
     }
 
@@ -225,7 +237,7 @@ public class ContractShapeTests
     {
         Assert.True(typeof(ReasonletEvaluation).IsValueType);
         var constructor = Assert.Single(typeof(ReasonletEvaluation).GetConstructors(), c => c.GetParameters().Length > 0);
-        Assert.Equal(["Boolean Success", "Double Score", "String Evaluator"], constructor.GetParameters().Select(p => p.ParameterType.Name + " " + p.Name));
+        Assert.Equal(["Boolean Success", "Double Score", "String Evaluator"], constructor.GetParameters().Select(p => p.ParameterType.Name + " " + p.Name), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -358,17 +370,7 @@ public class ContractShapeTests
         var friends = XDocument.Load(csproj).Descendants("InternalsVisibleTo")
             .Select(e => e.Attribute("Include")?.Value)
             .ToArray();
-        Assert.Equal(
-            new string?[]
-            {
-                "Mnemosyne.NET.Tests",
-                "Mnemosyne.NET",
-                "Mnemosyne.NET.PostgreSql",
-                "Mnemosyne.NET.Minos",
-                "Mnemosyne.NET.Sentinel",
-                "Mnemosyne.NET.AgentFramework",
-            },
-            friends);
+        Assert.Equal(AbstractionsFriends, friends);
     }
 
     [Fact]
@@ -378,6 +380,6 @@ public class ContractShapeTests
         var packages = XDocument.Load(csproj).Descendants("PackageReference")
             .Select(e => e.Attribute("Include")?.Value)
             .ToArray();
-        Assert.Equal(new string?[] { "ZeroAlloc.Results" }, packages);
+        Assert.Equal(AbstractionsPackages, packages);
     }
 }

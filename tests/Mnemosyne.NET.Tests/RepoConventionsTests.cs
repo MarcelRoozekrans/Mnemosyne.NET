@@ -5,6 +5,24 @@ namespace Mnemosyne.NET.Tests;
 
 public sealed class RepoConventionsTests
 {
+    private static readonly string?[] AbstractionsProject = ["Mnemosyne.NET.Abstractions.csproj"];
+
+    private static readonly string?[] MinosPackages = ["Microsoft.Extensions.DependencyInjection.Abstractions", "Minos.NET"];
+
+    private static readonly string?[] CorePackages =
+    [
+        "Microsoft.Extensions.AI",
+        "Microsoft.Extensions.AI.Abstractions",
+        "Microsoft.Extensions.DependencyInjection.Abstractions",
+        "Microsoft.Extensions.Hosting.Abstractions",
+    ];
+
+    private static readonly string?[] SentinelPackages = ["AI.Sentinel", "Microsoft.Extensions.DependencyInjection.Abstractions"];
+
+    private static readonly string?[] CoreProject = ["Mnemosyne.NET.csproj"];
+
+    private static readonly string?[] AgentFrameworkPackages = ["Microsoft.Agents.AI.Abstractions"];
+
     [Fact]
     public void EverySourceProjectIsAotCompatible()
     {
@@ -150,7 +168,7 @@ public sealed class RepoConventionsTests
     {
         var root = RepoRoot();
         var testProjects = Directory.GetFiles(Path.Combine(root, "tests"), "*.csproj", SearchOption.AllDirectories)
-            .Where(p => Path.GetDirectoryName(Path.GetDirectoryName(p)) == Path.Combine(root, "tests"))
+            .Where(p => string.Equals(Path.GetDirectoryName(Path.GetDirectoryName(p)), Path.Combine(root, "tests"), StringComparison.Ordinal))
             .ToArray();
         var usingTestcontainers = testProjects
             .Where(p => XDocument.Load(p).Descendants("PackageReference")
@@ -162,7 +180,7 @@ public sealed class RepoConventionsTests
         foreach (var project in usingTestcontainers)
         {
             Assert.True(
-                Property(project, "RequiresDocker") == "true",
+                string.Equals(Property(project, "RequiresDocker"), "true", StringComparison.Ordinal),
                 $"{project} starts containers but does not declare <RequiresDocker>true</RequiresDocker>, so the windows leg of build-test, which cannot host Linux containers, would run it.");
         }
 
@@ -182,7 +200,7 @@ public sealed class RepoConventionsTests
         var references = XDocument.Load(csproj).Descendants("ProjectReference")
             .Select(e => Path.GetFileName(e.Attribute("Include")?.Value.Replace('\\', '/')))
             .ToArray();
-        Assert.Equal(new string?[] { "Mnemosyne.NET.Abstractions.csproj" }, references);
+        Assert.Equal(AbstractionsProject, references);
     }
 
     [Fact]
@@ -198,8 +216,8 @@ public sealed class RepoConventionsTests
             .Select(e => e.Attribute("Include")?.Value)
             .Order(StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(new string?[] { "Mnemosyne.NET.Abstractions.csproj" }, projects);
-        Assert.Equal(new string?[] { "Microsoft.Extensions.DependencyInjection.Abstractions", "Minos.NET" }, packages);
+        Assert.Equal(AbstractionsProject, projects);
+        Assert.Equal(MinosPackages, packages);
     }
 
     [Fact]
@@ -210,15 +228,7 @@ public sealed class RepoConventionsTests
             .Select(e => e.Attribute("Include")?.Value)
             .Order(StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(
-            new string?[]
-            {
-                "Microsoft.Extensions.AI",
-                "Microsoft.Extensions.AI.Abstractions",
-                "Microsoft.Extensions.DependencyInjection.Abstractions",
-                "Microsoft.Extensions.Hosting.Abstractions",
-            },
-            packages);
+        Assert.Equal(CorePackages, packages);
     }
 
     [Fact]
@@ -234,8 +244,8 @@ public sealed class RepoConventionsTests
             .Select(e => e.Attribute("Include")?.Value)
             .Order(StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(new string?[] { "Mnemosyne.NET.Abstractions.csproj" }, projects);
-        Assert.Equal(new string?[] { "AI.Sentinel", "Microsoft.Extensions.DependencyInjection.Abstractions" }, packages);
+        Assert.Equal(AbstractionsProject, projects);
+        Assert.Equal(SentinelPackages, packages);
     }
 
     [Fact]
@@ -250,8 +260,8 @@ public sealed class RepoConventionsTests
             .Select(e => e.Attribute("Include")?.Value)
             .Order(StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(new string?[] { "Mnemosyne.NET.csproj" }, projects);
-        Assert.Equal(new string?[] { "Microsoft.Agents.AI.Abstractions" }, packages);
+        Assert.Equal(CoreProject, projects);
+        Assert.Equal(AgentFrameworkPackages, packages);
     }
 
     private static string StripComments(string yaml) =>
@@ -261,7 +271,7 @@ public sealed class RepoConventionsTests
     private static string JobBody(string yaml, string name)
     {
         var lines = yaml.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
-        var start = Array.FindIndex(lines, l => l == $"  {name}:");
+        var start = Array.FindIndex(lines, l => string.Equals(l, $"  {name}:", StringComparison.Ordinal));
         Assert.True(start >= 0, $"ci.yml has no job {name}");
         var body = lines.Skip(start + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("   ", StringComparison.Ordinal));
         return string.Join('\n', body);
@@ -271,7 +281,7 @@ public sealed class RepoConventionsTests
     {
         var srcDir = Path.Combine(RepoRoot(), "src");
         var projects = Directory.GetFiles(srcDir, "*.csproj", SearchOption.AllDirectories)
-            .Where(p => Path.GetDirectoryName(Path.GetDirectoryName(p)) == srcDir)
+            .Where(p => string.Equals(Path.GetDirectoryName(Path.GetDirectoryName(p)), srcDir, StringComparison.Ordinal))
             .Order(StringComparer.Ordinal)
             .ToArray();
         Assert.NotEmpty(projects);

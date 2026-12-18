@@ -23,3 +23,24 @@ dotnet_diagnostic.RS0026.severity = error
 dotnet_diagnostic.RS0027.severity = error
 dotnet_diagnostic.RS0036.severity = error
 dotnet_diagnostic.RS0037.severity = error
+# A readonly struct or member cannot be copied defensively. Enforced as build warnings
+# through EnforceCodeStyleInBuild in Directory.Build.props.
+dotnet_diagnostic.IDE0250.severity = warning
+dotnet_diagnostic.IDE0251.severity = warning
+
+# Test code. The rest of the analyzer set applies here as everywhere else.
+[tests/**.cs]
+# xUnit1030 forbids ConfigureAwait(false) in test methods.
+dotnet_diagnostic.MA0004.severity = none
+# Test names are sentences with underscores on purpose.
+dotnet_diagnostic.CA1707.severity = none
+# Fixtures and helpers sit next to the tests that use them.
+dotnet_diagnostic.MA0048.severity = none
+
+# Samples and benchmarks are app code, which runs without a SynchronizationContext.
+[{samples,benchmarks}/**.cs]
+dotnet_diagnostic.MA0004.severity = none
+# Top-level types without a namespace keep the samples short.
+dotnet_diagnostic.MA0047.severity = none
+# Small helper types sit next to the code that uses them.
+dotnet_diagnostic.MA0048.severity = none

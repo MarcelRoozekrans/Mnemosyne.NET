@@ -97,7 +97,7 @@ public static class ReasonletTranscript
     }
 
     /// <summary>Returns the text of the run's last assistant message with non-blank text, or null.</summary>
-    private static string? Answer(IReadOnlyList<ChatMessage> messages, int question)
+    private static string? Answer(List<ChatMessage> messages, int question)
     {
         for (var i = messages.Count - 1; i > question; i--)
         {
@@ -124,7 +124,7 @@ public static class ReasonletTranscript
     }
 
     /// <summary>Returns the index of the last user message with non-blank text, or -1 when there is none.</summary>
-    private static int QuestionIndex(IReadOnlyList<ChatMessage> messages)
+    private static int QuestionIndex(List<ChatMessage> messages)
     {
         for (var i = messages.Count - 1; i >= 0; i--)
         {
@@ -143,7 +143,7 @@ public static class ReasonletTranscript
         var steps = new List<Step>();
         foreach (var batch in CountedSteps(messages, question))
         {
-            batch.Sort(Step.Compare);
+            batch.Sort(static (x, y) => Step.Compare(x, y));
             foreach (var step in batch)
             {
                 if (steps.Count == 0 || Step.Compare(steps[^1], step) != 0)
@@ -299,7 +299,7 @@ public static class ReasonletTranscript
         }
 
         /// <summary>Orders by tool, then by argument names compared one by one, a shorter prefix first. All ordinal.</summary>
-        public static int Compare(Step x, Step y)
+        public static int Compare(in Step x, in Step y)
         {
             var byTool = string.CompareOrdinal(x.Tool, y.Tool);
             if (byTool != 0)

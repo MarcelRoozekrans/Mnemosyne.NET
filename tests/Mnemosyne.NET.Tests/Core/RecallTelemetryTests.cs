@@ -11,8 +11,8 @@ using ZeroAlloc.Results;
 namespace Mnemosyne.NET.Tests.Core;
 
 /// <summary>The non-parallel collection the recall telemetry tests run in.</summary>
-[CollectionDefinition(nameof(RecallTelemetryCollection), DisableParallelization = true)]
-public sealed class RecallTelemetryCollection;
+[CollectionDefinition(nameof(RecallTelemetryCollectionDefinition), DisableParallelization = true)]
+public sealed class RecallTelemetryCollectionDefinition;
 
 /// <summary>The signals <see cref="ReasonletMemory.RecallAsync"/> emits.</summary>
 /// <remarks>
@@ -20,14 +20,16 @@ public sealed class RecallTelemetryCollection;
 /// test running at the same time cannot add to it. The class also runs in a non-parallel collection, which xunit runs
 /// alone after the parallel ones, so that the tests without a listener really run with none attached.
 /// </remarks>
-[Collection(nameof(RecallTelemetryCollection))]
-public sealed class RecallTelemetryTests
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
+public sealed class RecallTelemetryTests : IDisposable
 {
     private const string Recall = "mnemosyne.recall";
 
     private readonly FakeStore _store = new();
     private readonly FakeSelector _selector = new();
     private readonly FakeEmbeddingGenerator _generator = new();
+
+    public void Dispose() => _generator.Dispose();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -61,7 +63,7 @@ public sealed class RecallTelemetryTests
         {
             listener.InstrumentPublished = (instrument, _) =>
             {
-                if (instrument.Meter.Name == MnemosyneTelemetry.MeterName)
+                if (string.Equals(instrument.Meter.Name, MnemosyneTelemetry.MeterName, StringComparison.Ordinal))
                 {
                     published.Add(instrument);
                 }
@@ -142,7 +144,7 @@ public sealed class RecallTelemetryTests
             ]);
         using var capture = new TelemetryCapture();
 
-        await Memory().RecallAsync(TestData.Query(), Ct);
+        _ = await Memory().RecallAsync(TestData.Query(), Ct);
 
         var activity = Single(capture);
         Assert.Equal(lineage.Value.ToString(), activity.GetTagItem("mnemosyne.recall.chosen.lineage_id"));
@@ -179,7 +181,7 @@ public sealed class RecallTelemetryTests
     {
         using var capture = new TelemetryCapture();
 
-        await Memory(FakeIntentExtractor.Answering("extracted", confidence)).RecallAsync(TestData.Query(), Ct);
+        _ = await Memory(FakeIntentExtractor.Answering("extracted", confidence)).RecallAsync(TestData.Query(), Ct);
 
         Assert.Equal(filtered, Single(capture).GetTagItem("mnemosyne.recall.intent_filtered"));
     }
@@ -224,7 +226,7 @@ public sealed class RecallTelemetryTests
         _selector.Result = Result<IReadOnlyList<ReasonletMatch>, MnemosyneError>.Failure(new(MnemosyneErrorCode.Conflict, "x"));
         using var capture = new TelemetryCapture();
 
-        await Memory().RecallAsync(TestData.Query(), Ct);
+        _ = await Memory().RecallAsync(TestData.Query(), Ct);
 
         var activity = Single(capture);
         Assert.Equal(1, activity.GetTagItem("mnemosyne.recall.candidates"));
@@ -296,7 +298,7 @@ public sealed class RecallTelemetryTests
     {
         using var capture = new TelemetryCapture();
 
-        await Memory(FakeIntentExtractor.Answering("extracted", 0.1)).RecallAsync(TestData.Query(), Ct);
+        _ = await Memory(FakeIntentExtractor.Answering("extracted", 0.1)).RecallAsync(TestData.Query(), Ct);
 
         Assert.Null(Single(capture).GetTagItem("mnemosyne.recall.intent_fallback"));
     }
@@ -365,7 +367,7 @@ public sealed class RecallTelemetryTests
         var store = new TracingStore(_store);
         using var capture = new TelemetryCapture();
 
-        await Memory(store: store).RecallAsync(TestData.Query(), Ct);
+        _ = await Memory(store: store).RecallAsync(TestData.Query(), Ct);
 
         var activities = capture.Activities;
         Assert.Equal(2, activities.Count);
@@ -410,6 +412,23 @@ public sealed class RecallTelemetryTests
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await Memory(buggy).RecallAsync(query with { Intent = null }, Ct));
         _generator.Respond = new FakeEmbeddingGenerator().Respond;
 
+        await JudgeQuotingTheTokenAsync(scope, token);
+
+        var activities = capture.Activities;
+        Assert.Equal(11, activities.Count);
+        var measurements = capture.Measurements;
+        Assert.NotEmpty(measurements);
+        var emitted = TelemetryCapture.EmittedTexts(activities, measurements);
+
+        Assert.DoesNotContain(emitted, text => text is not null && text.Contains(token, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Records runs and remembers through judging facades, with the token in the questions and answers, and in the
+    /// errors of judges that throw, are down, fail otherwise or answer with an invalid name.
+    /// </summary>
+    private async Task JudgeQuotingTheTokenAsync(ReasonletScope scope, string token)
+    {
         // A judged run and a judged remember, with the token in the run's question and answer and the capture's answer.
         var judge = new FakeEvaluator();
         var run = new ReasonletRun
@@ -435,40 +454,6 @@ public sealed class RecallTelemetryTests
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await Memory(evaluator: judge).RecordExecutionAsync(run, Ct));
         judge.Respond = () => new ReasonletEvaluation(true, 0.5, new string('x', 80) + token);
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await Memory(evaluator: judge).RememberAsync(capture0, Ct));
-
-        var activities = capture.Activities;
-        Assert.Equal(11, activities.Count);
-        var measurements = capture.Measurements;
-        Assert.NotEmpty(measurements);
-        var emitted = new List<string?>();
-        foreach (var activity in activities)
-        {
-            emitted.Add(activity.DisplayName);
-            emitted.Add(activity.OperationName);
-            emitted.Add(activity.StatusDescription);
-            emitted.Add(activity.TraceStateString);
-            foreach (var link in activity.Links)
-            {
-                emitted.Add(link.Context.TraceState);
-                emitted.AddRange(Flatten(link.Tags ?? []));
-            }
-
-            emitted.AddRange(Flatten(activity.TagObjects));
-            emitted.AddRange(activity.Baggage.SelectMany(b => new[] { b.Key, b.Value }));
-            foreach (var recorded in activity.Events)
-            {
-                emitted.Add(recorded.Name);
-                emitted.AddRange(Flatten(recorded.Tags));
-            }
-        }
-
-        foreach (var measurement in measurements)
-        {
-            emitted.Add(measurement.Instrument);
-            emitted.AddRange(Flatten(measurement.Tags));
-        }
-
-        Assert.DoesNotContain(emitted, text => text is not null && text.Contains(token, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -527,7 +512,7 @@ public sealed class RecallTelemetryTests
 
     private static void AssertShared(List<Instrument> published, string name, string unit, string description)
     {
-        var instruments = published.Where(instrument => instrument.Name == name).ToList();
+        var instruments = published.Where(instrument => string.Equals(instrument.Name, name, StringComparison.Ordinal)).ToList();
         Assert.Contains(instruments, instrument => instrument.Meter == RecallTelemetry.Meter);
         Assert.Contains(instruments, instrument => instrument.Meter == StoreTelemetry.Meter);
         Assert.All(instruments, instrument =>
@@ -536,9 +521,6 @@ public sealed class RecallTelemetryTests
             Assert.Equal(description, instrument.Description);
         });
     }
-
-    private static IEnumerable<string?> Flatten(IEnumerable<KeyValuePair<string, object?>> tags) =>
-        tags.SelectMany(tag => new[] { tag.Key, Convert.ToString(tag.Value, CultureInfo.InvariantCulture) });
 
     /// <summary>The one activity of the capture, which must be a recall.</summary>
     private static Activity Single(TelemetryCapture capture)

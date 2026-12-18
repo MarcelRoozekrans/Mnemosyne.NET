@@ -31,6 +31,6 @@ internal sealed partial class ChecklistEvaluator : IReasonletEvaluator
             Result<ReasonletEvaluation, MnemosyneError>.Success(new ReasonletEvaluation(Success: met, Score: met ? 1.0 : 0.0, Evaluator: Id)));
     }
 
-    [GeneratedRegex(@"REF-\d+", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"REF-\d+", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex RefundReference();
 }

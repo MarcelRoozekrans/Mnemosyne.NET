@@ -111,7 +111,7 @@ public sealed class ReasonletContextProvider : AIContextProvider
     /// <param name="cancellationToken">The caller's cancellation.</param>
     /// <returns>The suggestion as instructions and the run's tool, either of which can be absent.</returns>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> is cancelled.</exception>
-    protected override ValueTask<AIContext> ProvideAIContextAsync(InvokingContext context, CancellationToken cancellationToken)
+    protected override ValueTask<AIContext> ProvideAIContextAsync(InvokingContext context, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
         return ProvideAsync(context.Agent, context.Session, context.AIContext.Messages, context.AIContext.Tools, cancellationToken);
@@ -122,7 +122,7 @@ public sealed class ReasonletContextProvider : AIContextProvider
     /// <param name="cancellationToken">The caller's cancellation.</param>
     /// <returns>A task that completes when the run has been handed off or skipped.</returns>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> is cancelled.</exception>
-    protected override ValueTask StoreAIContextAsync(InvokedContext context, CancellationToken cancellationToken)
+    protected override ValueTask StoreAIContextAsync(InvokedContext context, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
         return StoreAsync(context.Agent, context.Session, context.RequestMessages, context.ResponseMessages, cancellationToken);
@@ -320,7 +320,7 @@ public sealed class ReasonletContextProvider : AIContextProvider
     {
         foreach (var tool in tools ?? [])
         {
-            if (tool.Name == ReasonletTools.FindProcedureName)
+            if (string.Equals(tool.Name, ReasonletTools.FindProcedureName, StringComparison.Ordinal))
             {
                 return true;
             }

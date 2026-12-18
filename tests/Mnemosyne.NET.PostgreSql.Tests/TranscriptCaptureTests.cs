@@ -43,7 +43,7 @@ public sealed class TranscriptCaptureTests(PgVectorFixture fixture) : IClassFixt
     }
 
     private static async Task<ReasonletReceipt> RememberAsync(
-        IReasonletMemory memory, ReasonletScope scope, ReasonletId? parent, params ChatMessage[] messages)
+        ReasonletMemory memory, ReasonletScope scope, ReasonletId? parent, params ChatMessage[] messages)
     {
         var capture = ReasonletTranscript.ToCapture(
             messages,
@@ -65,7 +65,7 @@ public sealed class TranscriptCaptureTests(PgVectorFixture fixture) : IClassFixt
 
     private static ChatMessage Call(string id, string name, params (string Name, string Value)[] args) => new(
         ChatRole.Assistant,
-        [new FunctionCallContent(id, name, args.ToDictionary(a => a.Name, a => (object?)a.Value))]);
+        [new FunctionCallContent(id, name, args.ToDictionary(a => a.Name, a => (object?)a.Value, StringComparer.Ordinal))]);
 
     private static ChatMessage Result(string id) => new(ChatRole.Tool, [new FunctionResultContent(id, "ok")]);
 

@@ -9,7 +9,7 @@ namespace Mnemosyne.NET.Tests.Chat;
 
 /// <summary>The bounded capture queue: its single reader, its counts and how it drains on stop and on dispose.</summary>
 /// <remarks>The class shares the recall telemetry's non-parallel collection, so its capture hears only its own counts.</remarks>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class ReasonletCaptureQueueTests
 {
     /// <summary>A hang guard only: every wait below is released by the test itself, long before this.</summary>
@@ -44,7 +44,7 @@ public sealed class ReasonletCaptureQueueTests
         await queue.DrainAsync(Ct).WaitAsync(Guard, Ct);
 
         Assert.Equal(1, gate.Memory.MaxConcurrentCalls);
-        Assert.Equal(["q1", "q2", "q3"], gate.Memory.Captures.Select(capture => capture.Question));
+        Assert.Equal(["q1", "q2", "q3"], gate.Memory.Captures.Select(capture => capture.Question), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -81,8 +81,8 @@ public sealed class ReasonletCaptureQueueTests
         gate.Open();
         await drain.WaitAsync(Guard, Ct);
 
-        Assert.Equal(["q1", "q2", "q3"], gate.Memory.Captures.Select(capture => capture.Question));
-        Assert.DoesNotContain(CaptureTelemetry.DroppedShutdownOutcome, Outcomes(telemetry));
+        Assert.Equal(["q1", "q2", "q3"], gate.Memory.Captures.Select(capture => capture.Question), StringComparer.Ordinal);
+        Assert.DoesNotContain(CaptureTelemetry.DroppedShutdownOutcome, Outcomes(telemetry), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class ReasonletCaptureQueueTests
         // The in-flight item was cancelled and the two behind it never ran: each of the three is counted once.
         Assert.Equal("q1", Assert.Single(gate.Memory.Captures).Question);
         Assert.True(gate.SawCancellation);
-        Assert.Equal(3, Outcomes(telemetry).Count(outcome => outcome == CaptureTelemetry.DroppedShutdownOutcome));
+        Assert.Equal(3, Outcomes(telemetry).Count(outcome => string.Equals(outcome, CaptureTelemetry.DroppedShutdownOutcome, StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class ReasonletCaptureQueueTests
         await drain.WaitAsync(Guard, Ct);
 
         Assert.Equal("q1", Assert.Single(gate.Memory.Captures).Question);
-        Assert.Equal(2, Outcomes(telemetry).Count(outcome => outcome == CaptureTelemetry.DroppedShutdownOutcome));
+        Assert.Equal(2, Outcomes(telemetry).Count(outcome => string.Equals(outcome, CaptureTelemetry.DroppedShutdownOutcome, StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public sealed class ReasonletCaptureQueueTests
         await queue.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2), Ct);
 
         Assert.True(gate.SawCancellation);
-        Assert.Contains(CaptureTelemetry.DroppedShutdownOutcome, Outcomes(telemetry));
+        Assert.Contains(CaptureTelemetry.DroppedShutdownOutcome, Outcomes(telemetry), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -169,7 +169,7 @@ public sealed class ReasonletCaptureQueueTests
         await Task.Run(queue.Dispose, Ct).WaitAsync(TimeSpan.FromSeconds(2), Ct);
 
         Assert.True(gate.SawCancellation);
-        Assert.Contains(CaptureTelemetry.DroppedShutdownOutcome, Outcomes(telemetry));
+        Assert.Contains(CaptureTelemetry.DroppedShutdownOutcome, Outcomes(telemetry), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -341,7 +341,7 @@ public sealed class ReasonletCaptureQueueTests
         Assert.True(queue.TryCapture(Run(Messages("q2"))));
         await queue.DrainAsync(Ct);
 
-        Assert.Equal(["x", "from-options"], memory.Captures.Select(capture => capture.Provenance.Source));
+        Assert.Equal(["x", "from-options"], memory.Captures.Select(capture => capture.Provenance.Source), StringComparer.Ordinal);
     }
 
     [Fact]

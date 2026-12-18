@@ -8,7 +8,7 @@ using Xunit;
 namespace Mnemosyne.NET.Tests.Chat;
 
 /// <summary>What <c>UseReasonlets</c> checks and resolves when the pipeline is built.</summary>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class UseReasonletsTests
 {
     private static readonly ReasonletScope Scope = new("support");

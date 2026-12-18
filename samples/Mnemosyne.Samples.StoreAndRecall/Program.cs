@@ -53,6 +53,23 @@ static async Task<int> Walkthrough(IReasonletMemory memory, ReasonletScope scope
     var failure = new ReasonletOutcome(false, TimeSpan.FromSeconds(2), null);
     var provenance = new ReasonletProvenance { Source = "store-and-recall-sample" };
 
+    var (original, closeMatch, newVersion) = await Seed(memory, scope, success, failure, provenance, ct);
+
+    // 3. Recall. Ranking: 0.5 similarity + 0.3 smoothed success rate + 0.2 freshness, after a 0.5 similarity cut-off.
+    var matches = Require(await memory.RecallAsync(new ReasonletQuery { Scope = scope, Question = RecallQuestion, Top = 3 }, ct), "Recall");
+    Print(matches, closeMatch);
+
+    return CheckRanking(matches, original, closeMatch, newVersion);
+}
+
+static async Task<(ReasonletReceipt Original, ReasonletReceipt CloseMatch, ReasonletReceipt NewVersion)> Seed(
+    IReasonletMemory memory,
+    ReasonletScope scope,
+    ReasonletOutcome success,
+    ReasonletOutcome failure,
+    ReasonletProvenance provenance,
+    CancellationToken ct)
+{
     // 2. Remember three procedures. Each remember records its first run, with the capture's outcome; RecordExecutionAsync
     // records every run after that.
     var original = Require(
@@ -106,13 +123,16 @@ static async Task<int> Walkthrough(IReasonletMemory memory, ReasonletScope scope
         "Remember the new version");
     if (newVersion.Kind != ReasonletCaptureKind.NewVersion)
     {
-        throw new SampleFailure($"the refined graph was stored as {newVersion.Kind}, not as a new version");
+        throw new SampleFailureException($"the refined graph was stored as {newVersion.Kind}, not as a new version");
     }
 
     Console.WriteLine($"Remembered a new version of \"refund an order\", {newVersion.Version}, with a refund-window check and a customer email: 1 of 1.");
 
-    // 3. Recall. Ranking: 0.5 similarity + 0.3 smoothed success rate + 0.2 freshness, after a 0.5 similarity cut-off.
-    var matches = Require(await memory.RecallAsync(new ReasonletQuery { Scope = scope, Question = RecallQuestion, Top = 3 }, ct), "Recall");
+    return (original, closeMatch, newVersion);
+}
+
+static void Print(IReadOnlyList<ReasonletMatch> matches, ReasonletReceipt closeMatch)
+{
     Console.WriteLine($"Recalled \"{RecallQuestion}\" and got {matches.Count} matches, best first:");
     Console.WriteLine();
     Console.WriteLine($"  {"#",-2} {"Reasonlet",-24} {"Version",-8} {"Similarity",10} {"Success",8} {"Freshness",10} {"Total",7}");
@@ -133,14 +153,17 @@ static async Task<int> Walkthrough(IReasonletMemory memory, ReasonletScope scope
     {
         Console.WriteLine("The close match fell below the 0.5 similarity cut-off, so recall dropped it.");
     }
+}
 
+static int CheckRanking(IReadOnlyList<ReasonletMatch> matches, ReasonletReceipt original, ReasonletReceipt closeMatch, ReasonletReceipt newVersion)
+{
     // 4. Check the ranking the docs describe: three matches, the new version first, the proven original second and
     // the close match last, with the totals the docs publish. Freshness is 1.000 within a run, so they are stable.
     ReasonletId[] expected = [newVersion.Id, original.Id, closeMatch.Id];
     double[] expectedTotals = [0.863, 0.858, 0.802];
     var actual = matches.Select(m => m.Reasonlet.Id).ToArray();
     var actualTotals = matches.Select(m => Math.Round(m.Score.Total, 3)).ToArray();
-    if (matches.Count != expected.Length || !actual.SequenceEqual(expected) || !actualTotals.SequenceEqual(expectedTotals))
+    if (matches.Count != expected.Length || !Enumerable.SequenceEqual(actual, expected) || !Enumerable.SequenceEqual(actualTotals, expectedTotals))
     {
         Console.Error.WriteLine("The ranking differs from what the sample expects.");
         Console.Error.WriteLine($"  matches: expected {expected.Length}, got {matches.Count}");
@@ -165,7 +188,7 @@ static async Task RecordRuns(
         var receipt = Require(await memory.RecordExecutionAsync(run, ct), "Record an execution");
         if (receipt.Source != ReasonletVerdictSource.Agent || receipt.Success != outcome.Success)
         {
-            throw new SampleFailure($"Record an execution returned the verdict {receipt.Source} {receipt.Success}, not the agent's.");
+            throw new SampleFailureException($"Record an execution returned the verdict {receipt.Source} {receipt.Success}, not the agent's.");
         }
     }
 }

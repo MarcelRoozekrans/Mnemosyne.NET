@@ -82,14 +82,24 @@ public class SearchBenchmarks
     public async Task CleanupAsync()
     {
         // A setup that failed early leaves these unset; do not hide its exception behind a NullReferenceException.
-        if (_store is not null)
+        try
         {
-            await _store.EraseAsync(new ReasonletErasure(_scope, null), CancellationToken.None);
+            if (_store is not null)
+            {
+                // A failed erase leaves the seeded rows in the database, so report it.
+                var erased = await _store.EraseAsync(new ReasonletErasure(_scope, null), CancellationToken.None);
+                if (erased.IsFailure)
+                {
+                    throw new InvalidOperationException($"Erasing the benchmark scope failed: {erased.Error.Message}");
+                }
+            }
         }
-
-        if (_dataSource is not null)
+        finally
         {
-            await _dataSource.DisposeAsync();
+            if (_dataSource is not null)
+            {
+                await _dataSource.DisposeAsync();
+            }
         }
     }
 

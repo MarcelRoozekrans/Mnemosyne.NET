@@ -50,7 +50,7 @@ public sealed class ChatReasonletEvaluator : IReasonletEvaluator
         """;
 
     private static readonly ChatResponseFormat ReplyFormat = ChatResponseFormat.ForJsonSchema(
-        JsonDocument.Parse(ReplySchema).RootElement.Clone(),
+        JsonElement.Parse(ReplySchema),
         "reasonlet_verdict",
         "Whether the answer resolves the question by following the procedure, and how sure the judge is.");
 

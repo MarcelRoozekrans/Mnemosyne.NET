@@ -8,7 +8,7 @@ using ZeroAlloc.Results;
 namespace Mnemosyne.NET.Tests.Core;
 
 /// <summary>The tags <see cref="VariantSelector"/> puts on the recall activity.</summary>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class VariantTelemetryTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 23, 12, 0, 0, TimeSpan.Zero);
@@ -46,10 +46,10 @@ public sealed class VariantTelemetryTests
         return [Candidate(a, 0.9), Candidate(a, 0.8), Candidate(a, 0.7), Candidate(b, 0.6)];
     }
 
-    private static async Task<Activity> RecallWith(TelemetryCapture capture, IReasonletSelector selector, ReasonletCandidate[] candidates)
+    private static async Task<Activity> RecallWith(TelemetryCapture capture, VariantSelector selector, ReasonletCandidate[] candidates)
     {
-        await RecallTelemetry.RunAsync(_ => selector.RankAsync(TestData.Query() with { Top = 10 }, candidates, Ct));
-        return Assert.Single(capture.Activities, a => a.OperationName == RecallTelemetry.RecallActivityName);
+        _ = await RecallTelemetry.RunAsync(_ => selector.RankAsync(TestData.Query() with { Top = 10 }, candidates, Ct));
+        return Assert.Single(capture.Activities, a => string.Equals(a.OperationName, RecallTelemetry.RecallActivityName, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -71,9 +71,9 @@ public sealed class VariantTelemetryTests
         // Below the cut-off the inner selector drops it, so it is not a dropped variant.
         var candidates = new[] { Candidate(a, 0.9), Candidate(a, 0.8), Candidate(ReasonletId.New(), 0.0) };
 
-        await RecallTelemetry.RunAsync(_ =>
+        _ = await RecallTelemetry.RunAsync(_ =>
             Selector().RankAsync(TestData.Query() with { Top = 10, MinSimilarity = 0.5 }, candidates, Ct));
-        var activity = Assert.Single(capture.Activities, x => x.OperationName == RecallTelemetry.RecallActivityName);
+        var activity = Assert.Single(capture.Activities, x => string.Equals(x.OperationName, RecallTelemetry.RecallActivityName, StringComparison.Ordinal));
 
         Assert.Equal(1, activity.GetTagItem(RecallTelemetry.VariantLineagesTag));
         Assert.Equal(1, activity.GetTagItem(RecallTelemetry.VariantDroppedTag));
@@ -86,8 +86,8 @@ public sealed class VariantTelemetryTests
         var (a, b, c) = (ReasonletId.New(), ReasonletId.New(), ReasonletId.New());
         var candidates = new[] { Candidate(a, 0.9), Candidate(a, 0.85), Candidate(b, 0.8), Candidate(c, 0.7), Candidate(c, 0.6) };
 
-        await RecallTelemetry.RunAsync(_ => Selector().RankAsync(TestData.Query() with { Top = 1 }, candidates, Ct));
-        var activity = Assert.Single(capture.Activities, x => x.OperationName == RecallTelemetry.RecallActivityName);
+        _ = await RecallTelemetry.RunAsync(_ => Selector().RankAsync(TestData.Query() with { Top = 1 }, candidates, Ct));
+        var activity = Assert.Single(capture.Activities, x => string.Equals(x.OperationName, RecallTelemetry.RecallActivityName, StringComparison.Ordinal));
 
         Assert.Equal(1, activity.GetTagItem(RecallTelemetry.VariantLineagesTag));
         Assert.Equal(2, activity.GetTagItem(RecallTelemetry.VariantDroppedTag));
@@ -121,9 +121,9 @@ public sealed class VariantTelemetryTests
         using var capture = new TelemetryCapture();
         var other = Activity.Current;
         Assert.NotNull(other);
-        Assert.NotEqual(RecallTelemetry.RecallActivityName, other.OperationName);
+        Assert.NotEqual(RecallTelemetry.RecallActivityName, other.OperationName, StringComparer.Ordinal);
 
-        await Selector().RankAsync(TestData.Query() with { Top = 10 }, Candidates(), Ct);
+        _ = await Selector().RankAsync(TestData.Query() with { Top = 10 }, Candidates(), Ct);
 
         Assert.Null(other.GetTagItem(RecallTelemetry.VariantLineagesTag));
         Assert.Null(other.GetTagItem(RecallTelemetry.VariantDroppedTag));
@@ -134,7 +134,7 @@ public sealed class VariantTelemetryTests
     {
         using var listener = new ActivityListener
         {
-            ShouldListenTo = source => source.Name == "Other.Source",
+            ShouldListenTo = source => string.Equals(source.Name, "Other.Source", StringComparison.Ordinal),
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
         };
         ActivitySource.AddActivityListener(listener);
@@ -142,7 +142,7 @@ public sealed class VariantTelemetryTests
         using var other = source.StartActivity(RecallTelemetry.RecallActivityName);
         Assert.NotNull(other);
 
-        await Selector().RankAsync(TestData.Query() with { Top = 10 }, Candidates(), Ct);
+        _ = await Selector().RankAsync(TestData.Query() with { Top = 10 }, Candidates(), Ct);
 
         Assert.Null(other.GetTagItem(RecallTelemetry.VariantLineagesTag));
         Assert.Null(other.GetTagItem(RecallTelemetry.VariantDroppedTag));
@@ -155,7 +155,7 @@ public sealed class VariantTelemetryTests
         using var other = RecallTelemetry.Source.StartActivity("mnemosyne.other");
         Assert.NotNull(other);
 
-        await Selector().RankAsync(TestData.Query() with { Top = 10 }, Candidates(), Ct);
+        _ = await Selector().RankAsync(TestData.Query() with { Top = 10 }, Candidates(), Ct);
 
         Assert.Null(other.GetTagItem(RecallTelemetry.VariantLineagesTag));
         Assert.Null(other.GetTagItem(RecallTelemetry.VariantDroppedTag));

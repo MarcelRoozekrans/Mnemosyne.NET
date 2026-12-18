@@ -234,7 +234,7 @@ internal sealed class ReasonletChatClient : DelegatingChatClient
         };
 
     /// <summary>Copies the request with the suggestion as a system message after the leading system messages.</summary>
-    private static List<ChatMessage> Inject(IReadOnlyList<ChatMessage> request, string text)
+    private static List<ChatMessage> Inject(List<ChatMessage> request, string text)
     {
         // The last message is the user's question, so the scan always stops inside the list.
         Debug.Assert(request[^1].Role == ChatRole.User, "Only a new user question is injected into.");
@@ -294,7 +294,7 @@ internal sealed class ReasonletChatClient : DelegatingChatClient
 
         foreach (var tool in tools)
         {
-            if (tool.Name == ReasonletTools.FindProcedureName)
+            if (string.Equals(tool.Name, ReasonletTools.FindProcedureName, StringComparison.Ordinal))
             {
                 return true;
             }

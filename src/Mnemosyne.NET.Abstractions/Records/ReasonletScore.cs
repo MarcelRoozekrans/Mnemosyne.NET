@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Mnemosyne.NET.Abstractions.Validation;
 using ZeroAlloc.Results;
 
@@ -14,6 +15,7 @@ namespace Mnemosyne.NET.Abstractions;
 /// that is <c>0.5 ^ (age / FreshnessHalfLife)</c>, the age counted from <see cref="ReasonletMetrics.LastExecutedAt"/>.
 /// </param>
 /// <param name="Total">The combined score.</param>
+[StructLayout(LayoutKind.Sequential)]
 public readonly record struct ReasonletScore(double Similarity, double SuccessRate, double Freshness, double Total)
 {
     /// <summary>Validates the score. The default value is valid.</summary>

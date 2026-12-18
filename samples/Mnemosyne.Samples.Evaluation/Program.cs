@@ -66,6 +66,28 @@ static async Task<int> Walkthrough(IReasonletMemory memory, ReasonletScope scope
     Console.WriteLine("It judges the answer alone and ignores whether the agent reported success.");
     Console.WriteLine();
 
+    var (byHandId, throughApiId) = await Seed(memory, scope, success, provenance, ct);
+    var mismatches = await RunActs(memory, scope, success, provenance, byHandId, throughApiId, ct);
+
+    if (mismatches.Count > 0)
+    {
+        Console.Error.WriteLine("The recalls differ from what the sample expects.");
+        foreach (var mismatch in mismatches)
+        {
+            Console.Error.WriteLine($"  {mismatch}");
+        }
+
+        return 1;
+    }
+
+    Console.WriteLine();
+    Console.WriteLine("Checked every receipt, the order after each act, and the totals, evidence and success rates the docs publish.");
+    return 0;
+}
+
+static async Task<(ReasonletId ByHand, ReasonletId ThroughApi)> Seed(
+    IReasonletMemory memory, ReasonletScope scope, ReasonletOutcome success, ReasonletProvenance provenance, CancellationToken ct)
+{
     // 2. Remember two procedures for near-identical questions, so similarity is close and the success rate decides.
     // A is remembered and run without an answer: nothing is judged, so each run carries only the agent's verdict.
     var byHand = Require(
@@ -105,13 +127,25 @@ static async Task<int> Walkthrough(IReasonletMemory memory, ReasonletScope scope
     Console.WriteLine("Remembered \"refund through the API\" and recorded 4 more runs, all with an answer that meets the rule: 5 runs the evaluator judged as successes.");
     Console.WriteLine();
 
+    return (byHand.Id, throughApi.Id);
+}
+
+static async Task<List<string>> RunActs(
+    IReasonletMemory memory,
+    ReasonletScope scope,
+    ReasonletOutcome success,
+    ReasonletProvenance provenance,
+    ReasonletId byHandId,
+    ReasonletId throughApiId,
+    CancellationToken ct)
+{
     // 3. Three acts. Each recalls the same question and checks the order, totals, evidence and success rates the docs publish. Freshness is
     // 1.000 within a run, so the totals are stable. A mismatch is collected, not thrown, so one run reports them all.
     var mismatches = new List<string>();
 
     Console.WriteLine("Act 1. Every answer for \"refund through the API\" meets the rule, so its runs count in full.");
     var first = await RecallAndPrint(memory, scope, ct);
-    Check("act 1", first, [throughApi.Id, byHand.Id], [0.888, 0.880], [(5, 5), (8, 0)], [0.750, 0.722], mismatches);
+    Check("act 1", first, [throughApiId, byHandId], [0.888, 0.880], [(5, 5), (8, 0)], [0.750, 0.722], mismatches);
     Console.WriteLine();
 
     // The agent says this run worked, but the answer lacks the word "notified". The evaluator overrules the agent.
@@ -121,7 +155,7 @@ static async Task<int> Walkthrough(IReasonletMemory memory, ReasonletScope scope
             new ReasonletRun
             {
                 Scope = scope,
-                Id = throughApi.Id,
+                Id = throughApiId,
                 Outcome = success,
                 Provenance = provenance,
                 Question = ThroughApiQuestion,
@@ -132,7 +166,7 @@ static async Task<int> Walkthrough(IReasonletMemory memory, ReasonletScope scope
     RequireVerdict(disputed.Source, disputed.Success, ReasonletVerdictSource.Evaluator, false, "Record the disputed run");
     Console.WriteLine($"  Receipt: source {disputed.Source}, success {disputed.Success}, execution {disputed.Execution.Value}. The agent said true; the evaluator said false.");
     var second = await RecallAndPrint(memory, scope, ct);
-    Check("act 2", second, [byHand.Id, throughApi.Id], [0.880, 0.867], [(8, 0), (6, 6)], [0.722, 0.682], mismatches);
+    Check("act 2", second, [byHandId, throughApiId], [0.880, 0.867], [(8, 0), (6, 6)], [0.722, 0.682], mismatches);
     Console.WriteLine();
 
     // A person checks and says the customer was in fact notified. Feedback with Worked set overrides the evaluator.
@@ -141,22 +175,9 @@ static async Task<int> Walkthrough(IReasonletMemory memory, ReasonletScope scope
         await memory.RecordFeedbackAsync(scope, disputed.Execution, new ReasonletFeedback(1, 1, 1, Worked: true), ct),
         "Record the feedback");
     var third = await RecallAndPrint(memory, scope, ct);
-    Check("act 3", third, [throughApi.Id, byHand.Id], [0.895, 0.880], [(6, 6), (8, 0)], [0.773, 0.722], mismatches);
+    Check("act 3", third, [throughApiId, byHandId], [0.895, 0.880], [(6, 6), (8, 0)], [0.773, 0.722], mismatches);
 
-    if (mismatches.Count > 0)
-    {
-        Console.Error.WriteLine("The recalls differ from what the sample expects.");
-        foreach (var mismatch in mismatches)
-        {
-            Console.Error.WriteLine($"  {mismatch}");
-        }
-
-        return 1;
-    }
-
-    Console.WriteLine();
-    Console.WriteLine("Checked every receipt, the order after each act, and the totals, evidence and success rates the docs publish.");
-    return 0;
+    return mismatches;
 }
 
 static async Task RecordRuns(
@@ -198,23 +219,23 @@ static void Check(
     var actualTotals = matches.Select(m => Math.Round(m.Score.Total, 3)).ToArray();
     var actualEvidence = matches.Select(m => (m.Evidence.Runs, m.Evidence.JudgedRuns)).ToArray();
     var actualRates = matches.Select(m => Math.Round(m.Score.SuccessRate, 3)).ToArray();
-    if (!actualOrder.SequenceEqual(expectedOrder))
+    if (!Enumerable.SequenceEqual(actualOrder, expectedOrder))
     {
         var names = string.Join(", ", matches.Select(m => m.Reasonlet.Name));
         mismatches.Add($"{act}: the order is wrong, got: {names}");
     }
 
-    if (!actualTotals.SequenceEqual(expectedTotals))
+    if (!Enumerable.SequenceEqual(actualTotals, expectedTotals))
     {
         mismatches.Add($"{act}: expected totals {Format(expectedTotals)}, got {Format(actualTotals)}");
     }
 
-    if (!actualEvidence.SequenceEqual(expectedEvidence))
+    if (!Enumerable.SequenceEqual(actualEvidence, expectedEvidence))
     {
         mismatches.Add($"{act}: expected runs and judged runs {FormatEvidence(expectedEvidence)}, got {FormatEvidence(actualEvidence)}");
     }
 
-    if (!actualRates.SequenceEqual(expectedRates))
+    if (!Enumerable.SequenceEqual(actualRates, expectedRates))
     {
         mismatches.Add($"{act}: expected success rates {Format(expectedRates)}, got {Format(actualRates)}");
     }
@@ -230,7 +251,7 @@ static void RequireVerdict(ReasonletVerdictSource source, bool success, Reasonle
 {
     if (source != expectedSource || success != expectedSuccess)
     {
-        throw new SampleFailure($"{what} returned the verdict {source} {success}, not {expectedSource} {expectedSuccess}.");
+        throw new SampleFailureException($"{what} returned the verdict {source} {success}, not {expectedSource} {expectedSuccess}.");
     }
 }
 

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace Mnemosyne.NET.Minos;
 
@@ -13,8 +12,3 @@ namespace Mnemosyne.NET.Minos;
 /// <param name="Procedure">The procedure graph as its canonical JSON, nested as a value rather than an escaped string.</param>
 /// <param name="Answer">The run's answer.</param>
 internal sealed record MinosJudgeState(string Question, string Intent, JsonElement Procedure, string Answer);
-
-/// <summary>Source-generated JSON metadata for <see cref="MinosJudgeState"/>, so serializing it needs no reflection.</summary>
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
-[JsonSerializable(typeof(MinosJudgeState))]
-internal sealed partial class MinosJudgeJsonContext : JsonSerializerContext;

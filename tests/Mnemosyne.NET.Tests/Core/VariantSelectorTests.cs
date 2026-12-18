@@ -168,7 +168,7 @@ public sealed class VariantSelectorTests
         var recording = new RecordingSelector(Inner());
         var candidates = new[] { Candidate(ReasonletId.New(), 0.9), Candidate(ReasonletId.New(), 0.8), Candidate(ReasonletId.New(), 0.7) };
 
-        await new VariantSelector(recording).RankAsync(TestData.Query() with { Top = 1 }, candidates, CancellationToken.None);
+        _ = await new VariantSelector(recording).RankAsync(TestData.Query() with { Top = 1 }, candidates, CancellationToken.None);
 
         Assert.Equal(3, recording.Seen!.Top);
     }
@@ -179,7 +179,7 @@ public sealed class VariantSelectorTests
         var recording = new RecordingSelector(Inner());
         var candidates = Enumerable.Range(0, 60).Select(i => Candidate(ReasonletId.New(), 0.5 + i / 200.0)).ToArray();
 
-        await new VariantSelector(recording).RankAsync(TestData.Query() with { Top = 3 }, candidates, CancellationToken.None);
+        _ = await new VariantSelector(recording).RankAsync(TestData.Query() with { Top = 3 }, candidates, CancellationToken.None);
 
         Assert.Equal(60, recording.Seen!.Top);
     }
@@ -189,7 +189,7 @@ public sealed class VariantSelectorTests
     {
         var recording = new RecordingSelector(Inner());
 
-        await new VariantSelector(recording).RankAsync(TestData.Query(), [], CancellationToken.None);
+        _ = await new VariantSelector(recording).RankAsync(TestData.Query(), [], CancellationToken.None);
 
         Assert.Equal(1, recording.Seen!.Top);
     }

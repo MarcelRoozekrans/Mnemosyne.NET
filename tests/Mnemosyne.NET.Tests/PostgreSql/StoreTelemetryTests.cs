@@ -9,8 +9,8 @@ using ZeroAlloc.Results;
 namespace Mnemosyne.NET.Tests.PostgreSql;
 
 /// <summary>The non-parallel collection the telemetry tests run in.</summary>
-[CollectionDefinition(nameof(StoreTelemetryCollection), DisableParallelization = true)]
-public sealed class StoreTelemetryCollection;
+[CollectionDefinition(nameof(StoreTelemetryCollectionDefinition), DisableParallelization = true)]
+public sealed class StoreTelemetryCollectionDefinition;
 
 /// <summary>The helper that wraps every store operation, tested without a database.</summary>
 /// <remarks>
@@ -18,7 +18,7 @@ public sealed class StoreTelemetryCollection;
 /// test running at the same time cannot add to it. The class also runs in a non-parallel collection, which xunit runs
 /// alone after the parallel ones, so that the test without a listener really runs with none attached.
 /// </remarks>
-[Collection(nameof(StoreTelemetryCollection))]
+[Collection(nameof(StoreTelemetryCollectionDefinition))]
 public sealed class StoreTelemetryTests : IAsyncDisposable
 {
     // Port 1 refuses the connection at once, so Npgsql fails without waiting for a timeout.

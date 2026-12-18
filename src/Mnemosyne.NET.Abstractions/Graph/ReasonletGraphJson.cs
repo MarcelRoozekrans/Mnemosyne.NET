@@ -146,7 +146,11 @@ public static class ReasonletGraphJson
             TypeInfoResolver = ReasonletGraphJsonContext.Default.WithAddedModifier(OmitEmptyProperties),
         };
         options.MakeReadOnly();
+#if NET11_0_OR_GREATER
+        return options.GetTypeInfo<ReasonletGraph>();
+#else
         return (JsonTypeInfo<ReasonletGraph>)options.GetTypeInfo(typeof(ReasonletGraph));
+#endif
     }
 
     /// <summary>Skips writing a <c>Properties</c> dictionary that is empty; null is already skipped by the options.</summary>

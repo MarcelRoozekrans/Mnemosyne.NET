@@ -53,7 +53,7 @@ public sealed class ServiceCollectionTests
         var options = new MnemosyneOptions { CandidatePool = 7 };
         using var provider = Services().AddMnemosyne(options).BuildServiceProvider();
 
-        await provider.GetRequiredService<IReasonletMemory>().RecallAsync(TestData.Query(), CancellationToken.None);
+        _ = await provider.GetRequiredService<IReasonletMemory>().RecallAsync(TestData.Query(), CancellationToken.None);
 
         Assert.Same(options, provider.GetRequiredService<MnemosyneOptions>());
         Assert.Equal(7, _store.Searched!.Value.Limit);
@@ -67,7 +67,7 @@ public sealed class ServiceCollectionTests
         services.AddSingleton<IReasonletSelector>(selector);
         using var provider = services.AddMnemosyne().BuildServiceProvider();
 
-        await provider.GetRequiredService<IReasonletMemory>().RecallAsync(TestData.Query(), CancellationToken.None);
+        _ = await provider.GetRequiredService<IReasonletMemory>().RecallAsync(TestData.Query(), CancellationToken.None);
 
         Assert.Same(selector, provider.GetRequiredService<IReasonletSelector>());
         Assert.Equal(1, selector.Calls);
@@ -92,7 +92,7 @@ public sealed class ServiceCollectionTests
         services.AddSingleton<IIntentExtractor>(extractor);
         using var provider = services.AddMnemosyne().BuildServiceProvider();
 
-        await provider.GetRequiredService<IReasonletMemory>().RecallAsync(TestData.Query(), CancellationToken.None);
+        _ = await provider.GetRequiredService<IReasonletMemory>().RecallAsync(TestData.Query(), CancellationToken.None);
 
         Assert.Single(extractor.Questions);
         Assert.Equal("extracted", _store.Searched!.Value.Intent);
@@ -103,7 +103,7 @@ public sealed class ServiceCollectionTests
     {
         using var provider = Services().AddMnemosyne().BuildServiceProvider();
 
-        await provider.GetRequiredService<IReasonletMemory>().RecallAsync(TestData.Query(), CancellationToken.None);
+        _ = await provider.GetRequiredService<IReasonletMemory>().RecallAsync(TestData.Query(), CancellationToken.None);
 
         Assert.Null(_store.Searched!.Value.Intent);
     }

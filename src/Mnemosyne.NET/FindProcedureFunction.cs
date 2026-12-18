@@ -16,11 +16,11 @@ public sealed class FindProcedureFunction : AIFunction
     private const int DefaultTop = 3;
     private const int MaxTop = 5;
 
-    private static readonly JsonElement Schema = JsonDocument.Parse(
-        """{"type":"object","properties":{"question":{"type":"string","description":"The question or task to find a procedure for."},"top":{"type":"integer","minimum":1,"maximum":5,"description":"How many procedures to return. Defaults to 3."}},"required":["question"],"additionalProperties":false}""").RootElement;
+    private static readonly JsonElement Schema = JsonElement.Parse(
+        """{"type":"object","properties":{"question":{"type":"string","description":"The question or task to find a procedure for."},"top":{"type":"integer","minimum":1,"maximum":5,"description":"How many procedures to return. Defaults to 3."}},"required":["question"],"additionalProperties":false}""");
 
-    private static readonly JsonElement InvalidArguments = JsonDocument.Parse("""{"error":"invalid_arguments"}""").RootElement;
-    private static readonly JsonElement Unavailable = JsonDocument.Parse("""{"error":"unavailable"}""").RootElement;
+    private static readonly JsonElement InvalidArguments = JsonElement.Parse("""{"error":"invalid_arguments"}""");
+    private static readonly JsonElement Unavailable = JsonElement.Parse("""{"error":"unavailable"}""");
 
     private readonly IReasonletMemory _memory;
     private readonly ReasonletScope _scope;

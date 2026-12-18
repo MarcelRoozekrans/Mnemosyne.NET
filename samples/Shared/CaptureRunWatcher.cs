@@ -28,7 +28,8 @@ public sealed class CaptureRunWatcher : IDisposable
     {
         _listener.InstrumentPublished = (instrument, listener) =>
         {
-            if (instrument.Meter.Name == MnemosyneTelemetry.MeterName && instrument.Name == InstrumentName)
+            if (string.Equals(instrument.Meter.Name, MnemosyneTelemetry.MeterName, StringComparison.Ordinal)
+                && string.Equals(instrument.Name, InstrumentName, StringComparison.Ordinal))
             {
                 listener.EnableMeasurementEvents(instrument);
             }
@@ -51,13 +52,13 @@ public sealed class CaptureRunWatcher : IDisposable
         {
             return await _outcomes.Reader.ReadAsync(timer.Token);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {
-            throw new TimeoutException($"No capture finished within {timeout}.");
+            throw new TimeoutException($"No capture finished within {timeout}.", ex);
         }
-        catch (ChannelClosedException)
+        catch (ChannelClosedException ex)
         {
-            throw new ObjectDisposedException(nameof(CaptureRunWatcher));
+            throw new ObjectDisposedException($"The {nameof(CaptureRunWatcher)} is disposed.", ex);
         }
     }
 
@@ -72,7 +73,7 @@ public sealed class CaptureRunWatcher : IDisposable
     {
         foreach (var tag in tags)
         {
-            if (tag.Key == OutcomeTag && tag.Value is string outcome)
+            if (string.Equals(tag.Key, OutcomeTag, StringComparison.Ordinal) && tag.Value is string outcome)
             {
                 _outcomes.Writer.TryWrite(outcome);
                 return;

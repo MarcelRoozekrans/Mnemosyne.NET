@@ -10,7 +10,7 @@ namespace Mnemosyne.NET.Tests.Chat;
 
 /// <summary>The <c>mnemosyne.chat.recall</c> activity and the <c>mnemosyne.chat.recalls</c> counter the middleware emits.</summary>
 /// <remarks>The class shares the recall telemetry's non-parallel collection, so its capture hears only its own trace.</remarks>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class ChatTelemetryTests
 {
     private const string Recall = "mnemosyne.chat.recall";
@@ -182,12 +182,19 @@ public sealed class ChatTelemetryTests
         foreach (var activity in telemetry.Activities)
         {
             texts.Add(activity.DisplayName);
-            texts.AddRange(activity.TagObjects.Select(tag => $"{tag.Key}={tag.Value}"));
+            foreach (var tag in activity.TagObjects)
+            {
+                texts.Add($"{tag.Key}={tag.Value}");
+            }
+
             texts.Add(activity.StatusDescription ?? string.Empty);
             foreach (var recorded in activity.Events)
             {
                 texts.Add(recorded.Name);
-                texts.AddRange(recorded.Tags.Select(tag => $"{tag.Key}={tag.Value}"));
+                foreach (var tag in recorded.Tags)
+                {
+                    texts.Add($"{tag.Key}={tag.Value}");
+                }
             }
         }
 
@@ -195,7 +202,10 @@ public sealed class ChatTelemetryTests
         foreach (var measurement in telemetry.Measurements)
         {
             texts.Add(measurement.Instrument);
-            texts.AddRange(measurement.Tags.Select(tag => $"{tag.Key}={tag.Value}"));
+            foreach (var tag in measurement.Tags)
+            {
+                texts.Add($"{tag.Key}={tag.Value}");
+            }
         }
 
         Assert.All(texts, text => Assert.DoesNotContain(Canary, text, StringComparison.Ordinal));

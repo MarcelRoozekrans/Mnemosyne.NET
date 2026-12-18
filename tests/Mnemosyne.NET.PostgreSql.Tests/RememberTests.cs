@@ -8,6 +8,8 @@ namespace Mnemosyne.NET.PostgreSql.Tests;
 
 public sealed class RememberTests(PgVectorFixture fixture) : IClassFixture<PgVectorFixture>
 {
+    private static readonly float[] LongEmbedding = [1f, 2f, 3f, 4f];
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -276,7 +278,7 @@ public sealed class RememberTests(PgVectorFixture fixture) : IClassFixture<PgVec
 
         Assert.All(results, r => Assert.True(r.IsSuccess));
         Assert.Single(results.Select(r => r.Value.Id).Distinct());
-        Assert.Single(results, r => r.Value.Kind == ReasonletCaptureKind.NewReasonlet);
+        _ = Assert.Single(results, r => r.Value.Kind == ReasonletCaptureKind.NewReasonlet);
         Assert.Equal(Callers - 1, results.Count(r => r.Value.Kind == ReasonletCaptureKind.ExecutionOnly));
         Assert.Equal(1L, await CountAsync("SELECT count(*) FROM mnemosyne.reasonlets WHERE scope = $1", scope.Value));
         Assert.Equal((long)Callers, await CountAsync("SELECT count(*) FROM mnemosyne.reasonlet_executions WHERE scope = $1", scope.Value));
@@ -628,7 +630,7 @@ public sealed class RememberTests(PgVectorFixture fixture) : IClassFixture<PgVec
         var store = await MigratedStoreAsync();
         var scope = PgVectorFixture.NewScope();
 
-        var result = await store.RememberAsync(Entries.Entry(scope, embedding: new float[] { 1f, 2f, 3f, 4f }), Ct);
+        var result = await store.RememberAsync(Entries.Entry(scope, embedding: LongEmbedding), Ct);
 
         Assert.Equal(MnemosyneErrorCode.Validation, result.Error.Code);
         Assert.Equal("Embedding: must have 3 values, the store's dimension, but has 4", result.Error.Message);
@@ -737,7 +739,7 @@ public sealed class RememberTests(PgVectorFixture fixture) : IClassFixture<PgVec
             // The receipt's success is the stored effective success of the run it names.
             Assert.Equal(
                 receipt.Success,
-                await Entries.ScalarAsync<bool>(fixture.DataSource, "SELECT success FROM mnemosyne.reasonlet_executions WHERE id = $1", receipt.Execution.Value));
+                await Entries.ScalarAsync<bool, Guid>(fixture.DataSource, "SELECT success FROM mnemosyne.reasonlet_executions WHERE id = $1", receipt.Execution.Value));
         }
     }
 
@@ -817,7 +819,7 @@ public sealed class RememberTests(PgVectorFixture fixture) : IClassFixture<PgVec
             await RunAsync(probe, $"SELECT id FROM mnemosyne.reasonlets WHERE id = '{id.Value}' FOR UPDATE NOWAIT");
             return false;
         }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.LockNotAvailable)
+        catch (PostgresException e) when (string.Equals(e.SqlState, PostgresErrorCodes.LockNotAvailable, StringComparison.Ordinal))
         {
             return true;
         }
@@ -916,7 +918,7 @@ public sealed class RememberTests(PgVectorFixture fixture) : IClassFixture<PgVec
     {
         for (var attempt = 0; attempt < 200; attempt++)
         {
-            var waiting = await Entries.ScalarAsync<long>(
+            var waiting = await Entries.ScalarAsync<long, int>(
                 fixture.DataSource,
                 "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND pid <> $1",
                 other.ProcessID);

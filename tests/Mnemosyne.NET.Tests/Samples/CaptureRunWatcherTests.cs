@@ -10,7 +10,7 @@ namespace Mnemosyne.NET.Tests.Samples;
 
 /// <summary>The sample's completion signal: the outcome of each finished background capture, read from the run counter.</summary>
 /// <remarks>The class shares the recall telemetry's non-parallel collection, so the watcher hears only its own captures.</remarks>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class CaptureRunWatcherTests
 {
     /// <summary>A hang guard only: a capture of the fake memory finishes in milliseconds.</summary>

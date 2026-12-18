@@ -65,7 +65,7 @@ static async Task<int> Walkthrough(IServiceProvider provider, IReasonletMemory m
     using var watcher = new CaptureRunWatcher();
 
     var refunds = new ScriptedChatClient(
-        [new ScriptedToolCall("orders_get", new Dictionary<string, object?>()), new ScriptedToolCall("payments_refund", new Dictionary<string, object?>())],
+        [new ScriptedToolCall("orders_get", new Dictionary<string, object?>(StringComparer.Ordinal)), new ScriptedToolCall("payments_refund", new Dictionary<string, object?>(StringComparer.Ordinal))],
         RefundAnswer);
     var refundClient = BuildClient(refunds, provider, scope);
 
@@ -73,6 +73,15 @@ static async Task<int> Walkthrough(IServiceProvider provider, IReasonletMemory m
     Console.WriteLine("The pipeline is UseReasonlets over UseFunctionInvocation. A scripted client plays the model: it calls orders_get and payments_refund, then answers.");
     Console.WriteLine();
 
+    var (name, id) = await Act1(refunds, refundClient, watcher, memory, scope, ct);
+    await Act2(refunds, refundClient, watcher, memory, scope, name, id, ct);
+    await Act3(provider, watcher, memory, scope, ct);
+    return 0;
+}
+
+static async Task<(string Name, ReasonletId Id)> Act1(
+    ScriptedChatClient refunds, IChatClient refundClient, CaptureRunWatcher watcher, IReasonletMemory memory, ReasonletScope scope, CancellationToken ct)
+{
     // Act 1: a new procedure. The review gate stores it as pending, and a pending Reasonlet is never recalled.
     Console.WriteLine($"Act 1. Ask \"{RefundQuestion}\" and let the capture run in the background.");
     var reply = await RunAsync(refundClient, RefundQuestion, ct);
@@ -88,12 +97,24 @@ static async Task<int> Walkthrough(IServiceProvider provider, IReasonletMemory m
     RequireEqual(act1Injected, false, "Act 1: whether the first call carried a recalled Reasonlet");
     Console.WriteLine($"  Capture outcome: {outcome1}. Pending reviews: {pending.Count} (\"{name}\"). Matches for the same question: {found.Count}.");
     Console.WriteLine();
+    return (name, pending[0].Definition.Id);
+}
 
+static async Task Act2(
+    ScriptedChatClient refunds,
+    IChatClient refundClient,
+    CaptureRunWatcher watcher,
+    IReasonletMemory memory,
+    ReasonletScope scope,
+    string name,
+    ReasonletId id,
+    CancellationToken ct)
+{
     // Act 2: a person approves, and a differently worded question now recalls it.
     Console.WriteLine($"Act 2. A person approves the Reasonlet. Then ask \"{RefundAgainQuestion}\".");
-    RequireSuccess(await memory.ApproveAsync(scope, pending[0].Definition.Id, ct), "Act 2: approve");
+    RequireSuccess(await memory.ApproveAsync(scope, id, ct), "Act 2: approve");
     var firstCall = refunds.Requests.Count;
-    reply = await RunAsync(refundClient, RefundAgainQuestion, ct);
+    var reply = await RunAsync(refundClient, RefundAgainQuestion, ct);
     RequireEqual(reply, RefundAnswer, "Act 2: the reply");
     var outcome2 = await NextOutcomeAsync(watcher, "Act 2", ct);
     RequireEqual(outcome2, "execution_only", "Act 2: the capture outcome");
@@ -104,13 +125,16 @@ static async Task<int> Walkthrough(IServiceProvider provider, IReasonletMemory m
     Console.WriteLine($"  The first call to the model carried the recalled Reasonlet \"{name}\" in its system text.");
     Console.WriteLine($"  Capture outcome: {outcome2}. Pending reviews: {stillPending.Count}.");
     Console.WriteLine();
+}
 
+static async Task Act3(IServiceProvider provider, CaptureRunWatcher watcher, IReasonletMemory memory, ReasonletScope scope, CancellationToken ct)
+{
     // Act 3: a different tool shape, with a card number in the question. AI.Sentinel blocks the capture, so the store
     // never sees it. Without the guard this shape would have been stored as a new pending Reasonlet.
     Console.WriteLine($"Act 3. Ask \"{CardQuestion}\" through a client with a different tool shape (invoices_get).");
-    var invoices = new ScriptedChatClient([new ScriptedToolCall("invoices_get", new Dictionary<string, object?>())], InvoiceAnswer);
+    var invoices = new ScriptedChatClient([new ScriptedToolCall("invoices_get", new Dictionary<string, object?>(StringComparer.Ordinal))], InvoiceAnswer);
     var invoiceClient = BuildClient(invoices, provider, scope);
-    reply = await RunAsync(invoiceClient, CardQuestion, ct);
+    var reply = await RunAsync(invoiceClient, CardQuestion, ct);
     RequireEqual(reply, InvoiceAnswer, "Act 3: the reply");
     var outcome3 = await NextOutcomeAsync(watcher, "Act 3", ct);
     RequireEqual(outcome3, "Blocked", "Act 3: the capture outcome");
@@ -120,8 +144,6 @@ static async Task<int> Walkthrough(IServiceProvider provider, IReasonletMemory m
     RequireEqual(cardMatches.Count, 0, "Act 3: the matches for the card question");
     Console.WriteLine($"  Capture outcome: {outcome3}. Pending reviews: {pending3.Count}. Matches for the card question: {cardMatches.Count}.");
     Console.WriteLine();
-
-    return 0;
 }
 
 // Waits for the capture of an act, and names the act when none finishes in time.
@@ -133,7 +155,7 @@ static async Task<string> NextOutcomeAsync(CaptureRunWatcher watcher, string act
     }
     catch (TimeoutException ex)
     {
-        throw new SampleFailure($"{act}: {ex.Message}");
+        throw new SampleFailureException($"{act}: {ex.Message}");
     }
 }
 

@@ -5,11 +5,13 @@ using ZeroAlloc.Results;
 
 namespace Mnemosyne.NET.Tests.Core;
 
-public sealed class ReviewGateTests
+public sealed class ReviewGateTests : IDisposable
 {
     private readonly FakeStore _store = new();
     private readonly FakeSelector _selector = new();
     private readonly FakeEmbeddingGenerator _generator = new();
+
+    public void Dispose() => _generator.Dispose();
 
     private ReasonletMemory Memory(MnemosyneOptions? options = null) =>
         new(_store, _selector, _generator, null, null, options ?? new MnemosyneOptions());

@@ -10,7 +10,7 @@ namespace Mnemosyne.NET.Tests.Chat;
 
 /// <summary>The signals the capture processor emits around each item, and the queue counter.</summary>
 /// <remarks>The class shares the recall telemetry's non-parallel collection, so its capture hears only its own trace.</remarks>
-[Collection(nameof(RecallTelemetryCollection))]
+[Collection(nameof(RecallTelemetryCollectionDefinition))]
 public sealed class CaptureTelemetryTests
 {
     private const string Run = "mnemosyne.capture.run";
@@ -158,7 +158,7 @@ public sealed class CaptureTelemetryTests
         ChatMessage[] messages =
         [
             new(ChatRole.User, $"question {Canary}"),
-            new(ChatRole.Assistant, [new FunctionCallContent("c1", $"tool.{Canary}", new Dictionary<string, object?> { [$"arg{Canary}"] = 1 })]),
+            new(ChatRole.Assistant, [new FunctionCallContent("c1", $"tool.{Canary}", new Dictionary<string, object?>(StringComparer.Ordinal) { [$"arg{Canary}"] = 1 })]),
             new(ChatRole.Tool, [new FunctionResultContent("c1", $"result {Canary}")]),
             new(ChatRole.Assistant, $"answer {Canary}"),
         ];
@@ -184,12 +184,19 @@ public sealed class CaptureTelemetryTests
         var texts = new List<string>();
         foreach (var activity in telemetry.Activities)
         {
-            texts.AddRange(activity.TagObjects.Select(tag => $"{tag.Key}={tag.Value}"));
+            foreach (var tag in activity.TagObjects)
+            {
+                texts.Add($"{tag.Key}={tag.Value}");
+            }
+
             texts.Add(activity.StatusDescription ?? string.Empty);
             foreach (var recorded in activity.Events)
             {
                 texts.Add(recorded.Name);
-                texts.AddRange(recorded.Tags.Select(tag => $"{tag.Key}={tag.Value}"));
+                foreach (var tag in recorded.Tags)
+                {
+                    texts.Add($"{tag.Key}={tag.Value}");
+                }
             }
         }
 
@@ -197,7 +204,10 @@ public sealed class CaptureTelemetryTests
         foreach (var measurement in telemetry.Measurements)
         {
             texts.Add(measurement.Instrument);
-            texts.AddRange(measurement.Tags.Select(tag => $"{tag.Key}={tag.Value}"));
+            foreach (var tag in measurement.Tags)
+            {
+                texts.Add($"{tag.Key}={tag.Value}");
+            }
         }
 
         Assert.All(texts, text => Assert.DoesNotContain(Canary, text, StringComparison.Ordinal));
