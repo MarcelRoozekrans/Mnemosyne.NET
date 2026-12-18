@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.3](https://github.com/MarcelRoozekrans/Mnemosyne.NET/compare/v1.2.2...v1.2.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* build with the strict analyzer set of the other products ([94952b9](https://github.com/MarcelRoozekrans/Mnemosyne.NET/commit/94952b90ab799f271f1ec62fcbc3eddafb3686e5))
+
 ## [1.2.2](https://github.com/MarcelRoozekrans/Mnemosyne.NET/compare/v1.2.1...v1.2.2) (2026-12-12)
 
 
