@@ -5,7 +5,7 @@
   <ItemGroup>
     <PackageVersion Include="AdoNet.Async" Version="2.0.1" />
     <PackageVersion Include="AdoNet.Async.Adapters" Version="2.0.1" />
-    <PackageVersion Include="AI.Sentinel" Version="7.3.4" />
+    <PackageVersion Include="AI.Sentinel" Version="7.3.5" />
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
     <PackageVersion Include="JsonSchema.Net" Version="9.7.3" />
     <PackageVersion Include="Microsoft.Agents.AI" Version="1.24.0" />
